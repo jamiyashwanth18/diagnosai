@@ -15,6 +15,11 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
+    # False once an administrator deactivates the account: an existing session for it is
+    # then rejected on its next use, however long is left on the session itself (AC-006).
+    # Column name stays "active" (set by the already-applied 0004 migration); the
+    # attribute is "is_active" to match how the rest of the codebase and its tests read it.
+    is_active: Mapped[bool] = mapped_column("active", Boolean, nullable=False, default=True)
 
 
 class UserSession(Base):

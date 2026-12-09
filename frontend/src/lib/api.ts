@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
 // Without the reference above, `import.meta.env` is not typed and `tsc --noEmit` fails.
+// `Middleware` itself comes from `api.use`'s own parameter type, not from importing
+// `openapi-fetch` directly: lint restricts that import to src/api/client.ts.
+import type { api } from "@/api/client";
+type Middleware = Parameters<typeof api.use>[number];
 //
 // Where the API lives and who is calling it. The calls themselves go through the
 // generated client in src/api/client.ts (`npm run gen:api`), never through fetch here.
@@ -45,4 +49,23 @@ export function clearSessionToken(): void {
   } catch {
     // Nothing to clear if storage was never reachable.
   }
+}
+
+// AC-005 / AC-006: a protected request answers 401 once the session has expired from
+// inactivity, been revoked, or belongs to an account an administrator has deactivated. The
+// backend gives the same generic refusal for all three, so the frontend treats a 401 from
+// any endpoint but `/auth/login` as "go back to sign-in": a wrong password on sign-in is
+// also a 401, but is not a session expiring, so it is left to the sign-in screen itself.
+const LOGIN_SCHEMA_PATH = "/auth/login";
+
+export function createSessionExpiryMiddleware(onExpired: () => void): Middleware {
+  return {
+    onResponse({ response, schemaPath }) {
+      if (response.status === 401 && schemaPath !== LOGIN_SCHEMA_PATH) {
+        clearSessionToken();
+        onExpired();
+      }
+      return response;
+    },
+  };
 }

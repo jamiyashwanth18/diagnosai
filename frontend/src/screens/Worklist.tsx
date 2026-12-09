@@ -6,6 +6,8 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { clearSessionToken } from "@/lib/api";
+import { api } from "@/api/client";
 import { DataTable } from "@/blocks";
 
 const { Button } = UI;
@@ -112,6 +114,14 @@ export default function Screen() {
   const cancelRef = React.useRef(null);
 
   React.useEffect(() => () => clearTimeout(timer.current), []);
+
+  // AC-004: sign-out ends the session server-side and clears it locally, so reaching any
+  // clinician screen again needs a fresh sign-in.
+  const signOut = async () => {
+    await api.POST("/auth/logout", {});
+    clearSessionToken();
+    navigate("sign-in");
+  };
 
   React.useEffect(() => {
     if (expired) return undefined;
@@ -221,7 +231,10 @@ export default function Screen() {
                 outlineColor: ink,
                 fontFamily: brand.fontHeading,
               }}
-              onClick={() => navigate("sign-in")}
+              onClick={() => {
+                clearSessionToken();
+                navigate("sign-in");
+              }}
             >
               Sign in again
             </Button>
@@ -387,7 +400,7 @@ export default function Screen() {
                 outlineColor: ink,
                 fontFamily: brand.fontHeading,
               }}
-              onClick={() => navigate("sign-in")}
+              onClick={signOut}
             >
               Sign out
             </Button>

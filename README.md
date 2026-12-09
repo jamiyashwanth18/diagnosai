@@ -51,6 +51,9 @@ Copy `.env.example` to `.env` and fill in each value; every placeholder is writt
 - `ANTHROPIC_API_KEY` -- the credential for the LLM calls, set to a placeholder such as
   `<your-api-key>` in `.env.example`; put your own key in your local `.env` only, never in
   a committed file.
+- `SESSION_INACTIVITY_MINUTES` -- minutes a signed-in session may sit unused before it is
+  treated as expired; every protected request resets the countdown, and signing out or an
+  administrator deactivating the account ends the session immediately either way.
 
 ### Synthetic data and the model artifact
 
