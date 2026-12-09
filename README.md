@@ -23,9 +23,44 @@ npm run format     # Prettier
 
 ```bash
 cd backend
+cp ../.env.example .env   # fill in the values below, then export them or use a tool that loads .env
+docker compose up -d db redis redis-queue   # from the repository root, in another shell
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 pytest            # on PostgreSQL: see TESTING.md
 ruff check .
 ruff format .
 ```
+
+The backend applies its Alembic migrations and seeds its starter users on startup, so
+once it is running and the environment below is set, both app sides are up and the
+frontend (started the same way) can reach it. See `docs/sdlc/development/developer-guide.md`
+for the full setup walkthrough, including how to supply the synthetic data, the model
+artifact and the LLM credential.
+
+### Configuration
+
+Copy `.env.example` to `.env` and fill in each value; every placeholder is written as
+`<...>` and never a real secret. The settings that matter for a local demo:
+
+- `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` -- the first admin account, created
+  at startup if it does not exist yet.
+- `SMOKE_TEST_EMAIL` / `SMOKE_TEST_PASSWORD` -- the demo clinician account used to sign in
+  and exercise the app locally. `.env.example` already sets this pair to `demo@quorq.ai`
+  and the documented demo password the setup guide and the platform's checks expect;
+  leave it as it is for a local demo. Also created at startup, never twice.
+- `ANTHROPIC_API_KEY` -- the credential for the LLM calls, set to a placeholder such as
+  `<your-api-key>` in `.env.example`; put your own key in your local `.env` only, never in
+  a committed file.
+- `SESSION_INACTIVITY_MINUTES` -- minutes a signed-in session may sit unused before it is
+  treated as expired; every protected request resets the countdown, and signing out or an
+  administrator deactivating the account ends the session immediately either way.
+
+### Synthetic data and the model artifact
+
+Place the supplied synthetic FHIR bundle and claims files for a persona under
+`backend/app/data/personas/<persona-id>/`, named `<persona-id>-fhir.json` and
+`<persona-id>-claims.json` (for example `backend/app/data/personas/persona-amy-01/persona-amy-fhir.json`
+and `.../persona-amy-claims.json`). Place the supplied risk model artifact at
+`backend/app/data/models/risk-model-v1.pkl`. Nothing here is committed to the repository;
+copy the supplied files into these paths before ingesting a persona or triggering a score.

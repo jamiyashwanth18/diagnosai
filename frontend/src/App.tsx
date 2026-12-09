@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { NavLink, Navigate, Outlet, Route, Routes } from "react-router-dom";
 
 import SignIn from "@/screens/SignIn";
@@ -6,6 +7,9 @@ import CaseSummary from "@/screens/CaseSummary";
 import HealthStory from "@/screens/HealthStory";
 import Intake from "@/screens/Intake";
 import Console from "@/screens/Console";
+import { api } from "@/api/client";
+import { createSessionExpiryMiddleware } from "@/lib/api";
+import { useNavigate } from "@/lib/navigate";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -57,6 +61,16 @@ function Shell() {
 }
 
 export default function App() {
+  const navigate = useNavigate();
+
+  // AC-005 / AC-006: any protected request that comes back expired or rejected sends the
+  // clinician back to sign-in, wherever in the app they were.
+  useEffect(() => {
+    const middleware = createSessionExpiryMiddleware(() => navigate("sign-in"));
+    api.use(middleware);
+    return () => api.eject(middleware);
+  }, [navigate]);
+
   return (
     <Routes>
       <Route path="/sign-in" element={<SignIn />} />

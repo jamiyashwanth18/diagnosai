@@ -6,11 +6,12 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { clearSessionToken } from "@/lib/api";
+import { api } from "@/api/client";
 import { DataTable } from "@/blocks";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Check, ChevronRight, Clock, Filter, AlertCircle } = Icons;
 
 const CLINICIAN = { name: "Dr. Elaine Whitaker", role: "Rheumatology, Mercy Ridge Health" };
@@ -93,7 +94,7 @@ const COLUMNS = [
 ];
 
 const SORTED = PATIENTS.slice().sort(
-  (a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier)
+  (a, b) => TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier),
 );
 
 const REFRESH_TIMES = ["09:04", "09:38", "10:12"];
@@ -113,6 +114,14 @@ export default function Screen() {
   const cancelRef = React.useRef(null);
 
   React.useEffect(() => () => clearTimeout(timer.current), []);
+
+  // AC-004: sign-out ends the session server-side and clears it locally, so reaching any
+  // clinician screen again needs a fresh sign-in.
+  const signOut = async () => {
+    await api.POST("/auth/logout", {});
+    clearSessionToken();
+    navigate("sign-in");
+  };
 
   React.useEffect(() => {
     if (expired) return undefined;
@@ -189,8 +198,7 @@ export default function Screen() {
     </div>
   );
 
-  const focusable =
-    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+  const focusable = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
   if (expired) {
     return (
@@ -211,8 +219,8 @@ export default function Screen() {
               <Rule />
             </div>
             <p className="mx-auto max-w-sm text-base leading-relaxed">
-              The worklist locked after 15 minutes without activity. Patient records stay
-              closed until you sign in again. Nothing you were reading was sent anywhere.
+              The worklist locked after 15 minutes without activity. Patient records stay closed
+              until you sign in again. Nothing you were reading was sent anywhere.
             </p>
             <Button
               className={"mt-8 h-11 px-8 uppercase tracking-[0.2em] " + focusable}
@@ -223,11 +231,14 @@ export default function Screen() {
                 outlineColor: ink,
                 fontFamily: brand.fontHeading,
               }}
-              onClick={() => navigate("sign-in")}
+              onClick={() => {
+                clearSessionToken();
+                navigate("sign-in");
+              }}
             >
               Sign in again
             </Button>
-          </div>
+          </div>,
         )}
       </div>
     );
@@ -266,7 +277,12 @@ export default function Screen() {
           <Button
             variant="ghost"
             className={"h-11 px-4 text-sm uppercase tracking-[0.18em] " + focusable}
-            style={{ borderRadius: 0, color: ink, outlineColor: ink, fontFamily: brand.fontHeading }}
+            style={{
+              borderRadius: 0,
+              color: ink,
+              outlineColor: ink,
+              fontFamily: brand.fontHeading,
+            }}
             onClick={() => setConfirmOut(true)}
           >
             Sign out
@@ -282,8 +298,8 @@ export default function Screen() {
           Risk-sorted worklist
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed" style={{ color: quiet }}>
-          Eight patients scored by the axSpA condition pack, highest tier first. Open a row
-          for the case summary behind the tier.
+          Eight patients scored by the axSpA condition pack, highest tier first. Open a row for the
+          case summary behind the tier.
         </p>
         <div className="mx-auto mt-6 max-w-sm">
           <Rule />
@@ -291,7 +307,10 @@ export default function Screen() {
       </header>
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-xs uppercase tracking-[0.22em]" style={{ fontFamily: brand.fontHeading }}>
+        <h2
+          className="text-xs uppercase tracking-[0.22em]"
+          style={{ fontFamily: brand.fontHeading }}
+        >
           Triage by tier
         </h2>
         {tier !== "all" ? (
@@ -339,7 +358,10 @@ export default function Screen() {
                     {t.key}
                   </span>
                 </span>
-                <span className="text-2xl leading-none" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <span
+                  className="text-2xl leading-none"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
                   {t.count}
                 </span>
               </span>
@@ -356,8 +378,8 @@ export default function Screen() {
           style={{ border: "1px solid " + ink, backgroundColor: "rgba(18,32,28,0.04)" }}
         >
           <p className="max-w-lg text-sm leading-relaxed">
-            Sign out now? Your session ends immediately and the worklist closes until you sign
-            in again.
+            Sign out now? Your session ends immediately and the worklist closes until you sign in
+            again.
           </p>
           <span className="flex gap-2">
             <Button
@@ -371,8 +393,14 @@ export default function Screen() {
             </Button>
             <Button
               className={"h-11 px-5 text-sm uppercase tracking-[0.18em] " + focusable}
-              style={{ backgroundColor: ink, color: gild, borderRadius: 0, outlineColor: ink, fontFamily: brand.fontHeading }}
-              onClick={() => navigate("sign-in")}
+              style={{
+                backgroundColor: ink,
+                color: gild,
+                borderRadius: 0,
+                outlineColor: ink,
+                fontFamily: brand.fontHeading,
+              }}
+              onClick={signOut}
             >
               Sign out
             </Button>
@@ -389,8 +417,8 @@ export default function Screen() {
           <p className="flex max-w-xl items-start gap-3 text-sm leading-relaxed">
             <AlertCircle size={16} aria-hidden="true" className="mt-[2px] shrink-0" />
             <span>
-              The scoring service did not answer (503). The worklist below is still the run
-              from {stamp}, so tiers may have moved since. Nothing has been lost.
+              The scoring service did not answer (503). The worklist below is still the run from{" "}
+              {stamp}, so tiers may have moved since. Nothing has been lost.
             </span>
           </p>
           <Button
@@ -459,17 +487,19 @@ export default function Screen() {
             emptyText={
               tier === "all"
                 ? "No patient on this worklist matches that search. Clear the search box to see all eight."
-                : "No patient sits in the " + tier + " tier right now. Choose another tier or show all eight."
+                : "No patient sits in the " +
+                  tier +
+                  " tier right now. Choose another tier or show all eight."
             }
             onRowClick={() => navigate("case-summary")}
-          />
+          />,
         )}
       </div>
 
       <p className="mt-6 text-sm leading-relaxed" style={{ color: quiet }}>
-        Tiers come from the ASAS/SPARTAN rules plus the loaded model artifact. Insufficient
-        history is never scored as Low. DiagnosAI supports your decision: it does not diagnose,
-        order tests, schedule care or bill.
+        Tiers come from the ASAS/SPARTAN rules plus the loaded model artifact. Insufficient history
+        is never scored as Low. DiagnosAI supports your decision: it does not diagnose, order tests,
+        schedule care or bill.
       </p>
 
       <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">

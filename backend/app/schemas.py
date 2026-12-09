@@ -5,7 +5,89 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+from datetime import datetime
+
 from app.api_model import ApiModel
+
+
+class IntakeAnswerRequest(ApiModel):
+    question: str
+    answer: str
+
+
+class IntakeAnswerResponse(ApiModel):
+    saved: bool = True
+
+
+class TimelineItemOut(ApiModel):
+    date: datetime
+    source: str
+    summary: str
+    question: str | None = None
+    answer: str | None = None
+
+
+class TimelineResponse(ApiModel):
+    timeline: list[TimelineItemOut]
+
+
+class ScoreTriggerResponse(ApiModel):
+    triggered: bool = True
+    tier: str
+
+
+class EvidenceItemOut(ApiModel):
+    description: str
+    source_id: str | None = None
+
+
+class WorkupItemOut(ApiModel):
+    item: str
+    reason: str
+
+
+class CaseSummaryResponse(ApiModel):
+    tier: str
+    reason: str
+    top_evidence: list[EvidenceItemOut]
+    suggested_workup: list[WorkupItemOut]
+
+
+class WorklistRow(ApiModel):
+    patient_id: str
+    tier: str
+    reason: str
+    history_link: str
+
+
+class WorklistResponse(ApiModel):
+    rows: list[WorklistRow]
+    insufficient_history: list[WorklistRow]
+    page: int
+    page_size: int
+    total: int
+
+
+class DecisionRequest(ApiModel):
+    decision: str
+    reason: str
+
+
+class DecisionResponse(ApiModel):
+    decision: str | None = None
+    reason: str | None = None
+    created_at: datetime | None = None
+
+
+class FhirResourceOut(ApiModel):
+    """A stored canonical FHIR R4 resource, with the source tag it was read back with."""
+
+    id: str
+    patient_id: str
+    resource_type: str
+    source: str
+    data: dict
+    created_at: datetime
 
 
 class StubResponse(ApiModel):

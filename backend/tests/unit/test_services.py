@@ -1,0 +1,146 @@
+"""Unit tests for the scoring, worklist and decision logic (app/services.py).
+
+A SQLite database built with `Base.metadata.create_all`, not the Alembic migrations: the
+rules under test (tier thresholds, grouping, validation) do not depend on the production
+schema's exact column types, and keeping these tests off PostgreSQL lets them run without
+the integration test database.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.database import Base
+from app.errors import patient_not_found
+from app.models import Patient, Score, TimelineItem
+from app.services import (
+    _tier_for,
+    get_decision,
+    get_worklist,
+    record_decision,
+    record_intake_answer,
+    trigger_score,
+)
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    with Session(engine, autoflush=False, expire_on_commit=False) as session:
+        yield session
+    engine.dispose()
+
+
+def _add_patient(db: Session, patient_id: str, history_status: str = "sufficient") -> Patient:
+    patient = Patient(id=patient_id, history_status=history_status, created_at=datetime.now(UTC))
+    db.add(patient)
+    db.flush()
+    return patient
+
+
+def _add_timeline_item(db: Session, patient_id: str, *, is_red_flag: bool) -> None:
+    db.add(
+        TimelineItem(
+            id=f"item-{patient_id}-{is_red_flag}-{db.query(TimelineItem).count()}",
+            patient_id=patient_id,
+            occurred_at=datetime.now(UTC),
+            source="clinical-record",
+            summary="A clinical finding.",
+            is_red_flag=is_red_flag,
+        )
+    )
+    db.flush()
+
+
+def test_ac067_tier_rises_with_the_number_of_red_flags() -> None:
+    assert _tier_for(0) == "Low"
+    assert _tier_for(1) == "Medium"
+    assert _tier_for(2) == "Medium"
+    assert _tier_for(3) == "High"
+    assert _tier_for(5) == "High"
+
+
+def test_ac067_trigger_score_persists_a_high_tier_from_enough_red_flags(db: Session) -> None:
+    _add_patient(db, "PT-1")
+    for _ in range(3):
+        _add_timeline_item(db, "PT-1", is_red_flag=True)
+
+    score = trigger_score(db, "PT-1")
+
+    assert score.tier == "High"
+    assert len(score.top_evidence) == 3
+    assert score.suggested_workup  # a High tier always carries a suggested workup
+
+
+def test_ac067_trigger_score_on_an_unknown_patient_is_rejected(db: Session) -> None:
+    with pytest.raises(HTTPException) as excinfo:
+        trigger_score(db, "does-not-exist")
+
+    assert excinfo.value.status_code == patient_not_found().status_code
+
+
+def test_ac067_rescoring_replaces_rather_than_duplicates_the_score_row(db: Session) -> None:
+    _add_patient(db, "PT-2")
+    _add_timeline_item(db, "PT-2", is_red_flag=True)
+
+    trigger_score(db, "PT-2")
+    trigger_score(db, "PT-2")
+
+    assert db.query(Score).filter(Score.patient_id == "PT-2").count() == 1
+
+
+def test_ac067_intake_answer_is_marked_patient_reported(db: Session) -> None:
+    _add_patient(db, "PT-3")
+
+    item = record_intake_answer(db, "PT-3", "Any morning stiffness?", "Yes, most days")
+
+    assert item.source == "patient-reported"
+    assert item.question == "Any morning stiffness?"
+
+
+def test_ac067_decision_without_a_reason_is_rejected(db: Session) -> None:
+    _add_patient(db, "PT-4")
+
+    with pytest.raises(HTTPException) as excinfo:
+        record_decision(db, "PT-4", "disagree", "")
+
+    assert excinfo.value.status_code == 400
+    assert get_decision(db, "PT-4") is None
+
+
+def test_ac067_decision_with_a_reason_is_persisted_and_replaces_the_prior_one(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-5")
+
+    record_decision(db, "PT-5", "agree", "Will order HLA-B27 and CRP.")
+    record_decision(db, "PT-5", "disagree", "Changed my mind after the visit.")
+
+    saved = get_decision(db, "PT-5")
+    assert saved is not None
+    assert saved.decision == "disagree"
+    assert saved.reason == "Changed my mind after the visit."
+
+
+def test_ac067_worklist_is_sorted_high_first_with_insufficient_history_kept_apart(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-LOW")
+    _add_patient(db, "PT-HIGH")
+    _add_patient(db, "PT-INSUFFICIENT", history_status="insufficient")
+    for _ in range(3):
+        _add_timeline_item(db, "PT-HIGH", is_red_flag=True)
+    trigger_score(db, "PT-LOW")
+    trigger_score(db, "PT-HIGH")
+
+    rows, insufficient_rows, total = get_worklist(db, page=1, page_size=10)
+
+    assert [row["patient_id"] for row in rows] == ["PT-HIGH", "PT-LOW"]
+    assert total == 2
+    assert [row["patient_id"] for row in insufficient_rows] == ["PT-INSUFFICIENT"]
+    assert all(row["patient_id"] != "PT-INSUFFICIENT" for row in rows)

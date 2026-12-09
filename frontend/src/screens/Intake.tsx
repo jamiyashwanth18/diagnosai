@@ -1,5 +1,5 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
-/* eslint-disable @typescript-eslint/no-unused-vars */
+
 import React from "react";
 
 import * as UI from "@/lib/ui";
@@ -7,9 +7,8 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Badge } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Check, Edit, ArrowLeft, AlertCircle } = Icons;
 
 // Symptom intake (route: intake) - US-009, US-010
@@ -48,7 +47,8 @@ const QUESTIONS = [
     key: "night_pain",
     short: "Night pain",
     type: "single",
-    title: "In the last three months, how often has back pain woken you in the second half of the night?",
+    title:
+      "In the last three months, how often has back pain woken you in the second half of the night?",
     why: "Pain that wakes you around three in the morning and settles once you move about is worth writing down. Most people never think to mention it in a 12 minute visit.",
     options: ["Never", "A few nights a month", "Most weeks", "Most nights", "I am not sure"],
   },
@@ -140,7 +140,10 @@ export default function Screen() {
         next = cur.indexOf(value) > -1 ? [] : [value];
       } else {
         const stripped = cur.filter((v) => !exclusive || exclusive.indexOf(v) === -1);
-        next = stripped.indexOf(value) > -1 ? stripped.filter((v) => v !== value) : stripped.concat(value);
+        next =
+          stripped.indexOf(value) > -1
+            ? stripped.filter((v) => v !== value)
+            : stripped.concat(value);
       }
       return { ...prev, [key]: next };
     });
@@ -162,8 +165,8 @@ export default function Screen() {
         q.type === "single"
           ? "Choose one answer to carry on."
           : q.type === "body"
-          ? "Tap at least one area, or choose none of these areas."
-          : "Choose at least one line, including none that I know of."
+            ? "Tap at least one area, or choose none of these areas."
+            : "Choose at least one line, including none that I know of.",
       );
       return;
     }
@@ -193,10 +196,7 @@ export default function Screen() {
   );
 
   const Option = ({ id, name, type, label, selected, onSelect }) => (
-    <label
-      className="dx-opt block cursor-pointer"
-      style={{ fontVariantNumeric: "tabular-nums" }}
-    >
+    <label className="dx-opt block cursor-pointer" style={{ fontVariantNumeric: "tabular-nums" }}>
       <input
         type={type}
         id={id}
@@ -215,7 +215,11 @@ export default function Screen() {
       >
         <span>{label}</span>
         {selected ? (
-          <Check className="h-4 w-4 shrink-0" aria-hidden="true" style={{ color: brand.primaryColor }} />
+          <Check
+            className="h-4 w-4 shrink-0"
+            aria-hidden="true"
+            style={{ color: brand.primaryColor }}
+          />
         ) : null}
       </span>
     </label>
@@ -264,9 +268,9 @@ export default function Screen() {
           </h1>
           <Rule />
           <p className="mx-auto max-w-xl text-[15px] leading-7" style={muted}>
-            Five questions, about ten minutes. Your answers join your records and claims in your health
-            story, tagged <span className="font-semibold">You told us</span>. Nothing here gives you a
-            result, a score or a diagnosis. Your clinician reads it with you.
+            Five questions, about ten minutes. Your answers join your records and claims in your
+            health story, tagged <span className="font-semibold">You told us</span>. Nothing here
+            gives you a result, a score or a diagnosis. Your clinician reads it with you.
           </p>
           <p className="mt-3 text-sm" style={muted}>
             {PERSONA.name} &nbsp;·&nbsp; demo persona {PERSONA.identifier}
@@ -311,7 +315,11 @@ export default function Screen() {
               clinic records and insurance claims. You can change any answer later.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button className={btnBase} style={primaryBtn} onClick={() => navigate("health-story")}>
+              <Button
+                className={btnBase}
+                style={primaryBtn}
+                onClick={() => navigate("health-story")}
+              >
                 Open my health story
               </Button>
               <Button
@@ -377,7 +385,12 @@ export default function Screen() {
               ) : null}
 
               {q.type === "multi" ? (
-                <div role="group" aria-labelledby={"q-" + q.key} aria-describedby={"why-" + q.key} className="space-y-2">
+                <div
+                  role="group"
+                  aria-labelledby={"q-" + q.key}
+                  aria-describedby={"why-" + q.key}
+                  className="space-y-2"
+                >
                   {q.options.map((opt, i) => (
                     <Option
                       key={opt}
@@ -453,7 +466,10 @@ export default function Screen() {
             <aside
               id={"why-" + q.key}
               className="mt-6 px-4 py-4"
-              style={{ borderTop: "1px solid " + brand.accentColor, borderBottom: "1px solid " + brand.accentColor }}
+              style={{
+                borderTop: "1px solid " + brand.accentColor,
+                borderBottom: "1px solid " + brand.accentColor,
+              }}
             >
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em]">Why we ask</p>
               <p className="mt-2 text-sm leading-6" style={muted}>
@@ -502,8 +518,8 @@ export default function Screen() {
                   Your answers did not reach your health story
                 </p>
                 <p className="mt-2 text-sm leading-6" style={muted}>
-                  The connection dropped while sending. Nothing is lost: all five answers are still on
-                  this screen exactly as you left them. Send them again.
+                  The connection dropped while sending. Nothing is lost: all five answers are still
+                  on this screen exactly as you left them. Send them again.
                 </p>
               </div>
             ) : null}
@@ -516,8 +532,13 @@ export default function Screen() {
                   style={{ borderTop: i === 0 ? "none" : "1px solid " + hairline }}
                 >
                   <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.2em]">{item.short}</p>
-                    <p className="mt-1 text-[15px] leading-6" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.2em]">
+                      {item.short}
+                    </p>
+                    <p
+                      className="mt-1 text-[15px] leading-6"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
                       {summary(item)}
                     </p>
                     <Badge
@@ -548,8 +569,8 @@ export default function Screen() {
             </ol>
 
             <p className="mt-6 text-center text-sm leading-6" style={muted}>
-              Sending adds these five answers to your timeline. It does not produce a result for you to
-              read, and it does not contact anyone on its own.
+              Sending adds these five answers to your timeline. It does not produce a result for you
+              to read, and it does not contact anyone on its own.
             </p>
 
             <div className="mt-8 flex items-center justify-between gap-3">
@@ -575,8 +596,8 @@ export default function Screen() {
                 {status === "saving"
                   ? "Sending"
                   : status === "error"
-                  ? "Try sending again"
-                  : "Send to my health story"}
+                    ? "Try sending again"
+                    : "Send to my health story"}
               </Button>
             </div>
           </section>

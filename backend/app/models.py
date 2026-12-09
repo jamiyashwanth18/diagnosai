@@ -1,6 +1,8 @@
 """SQLAlchemy models: one class per entity in the approved data model."""
 
-from sqlalchemy import String
+import datetime as dt
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -13,3 +15,116 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
+    # False once an administrator deactivates the account: an existing session for it is
+    # then rejected on its next use, however long is left on the session itself (AC-006).
+    # Column name stays "active" (set by the already-applied 0004 migration); the
+    # attribute is "is_active" to match how the rest of the codebase and its tests read it.
+    is_active: Mapped[bool] = mapped_column("active", Boolean, nullable=False, default=True)
+
+
+class UserSession(Base):
+    """One row per issued login token, so a logout can revoke it server-side (AC-068)."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    jti: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Patient(Base):
+    """A patient (persona) whose records have been ingested."""
+
+    __tablename__ = "patients"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    # "sufficient" once enough clinical history is on file to score the patient;
+    # "insufficient" keeps them out of the risk-sorted worklist groups (AC-067, TC-022).
+    history_status: Mapped[str] = mapped_column(String(20), nullable=False, default="sufficient")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    # The persona identifier an ingested bundle was uploaded under (AC-013); null for a
+    # patient seeded outside the ingestion pipeline.
+    persona_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class TimelineItem(Base):
+    """One entry of a patient's merged, date-ordered timeline."""
+
+    __tablename__ = "timeline_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    occurred_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    # "patient-reported" for an intake answer, "clinical-record" for anything ingested.
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Drives scoring (app/services.py): a red flag on the timeline raises the tier.
+    is_red_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class Score(Base):
+    """The latest score for a patient; re-scoring replaces this row rather than add one."""
+
+    __tablename__ = "scores"
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patients.id"), primary_key=True, nullable=False
+    )
+    tier: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    top_evidence: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    suggested_workup: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class FhirResource(Base):
+    """A single canonical FHIR R4 resource held for a patient (US-005, NFR-014).
+
+    `resource_type` is always one of the FHIR R4 resource types this platform ingests
+    (AC-013). `source` records where the resource came from so a read-back can tag it
+    as Record, Insurance claim or You told us (AC-014); see `source_label` in
+    app/services.py for the display tag.
+    """
+
+    __tablename__ = "fhir_resources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    # "record" (clinical bundle), "insurance_claim" or "patient_reported" (intake answer).
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class IngestJob(Base):
+    """One row per /ingest call, so a later GET /ingest/{job_id} can report its status.
+
+    Processing runs synchronously inside the request, so a job is always written as
+    already "completed"; the row exists so a job id names something real to poll.
+    """
+
+    __tablename__ = "ingest_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Decision(Base):
+    """The latest clinician decision for a patient; a new submission replaces this row."""
+
+    __tablename__ = "decisions"
+
+    patient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patients.id"), primary_key=True, nullable=False
+    )
+    decision: Mapped[str] = mapped_column(String(30), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)

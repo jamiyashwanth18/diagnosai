@@ -8,10 +8,23 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataTable, DataForm, DataList } from "@/blocks";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Badge, Tabs, Stat, Empty } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const { Check, X, ChevronRight, ChevronDown, ChevronLeft, Bell, FileText, Clock, Edit, Filter, ArrowLeft, AlertCircle, CheckCircle } = Icons;
+
+const {
+  Check,
+  X,
+  ChevronRight,
+  ChevronDown,
+  ChevronLeft,
+  Bell,
+  FileText,
+  Clock,
+  Edit,
+  Filter,
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle,
+} = Icons;
 
 const SURFACE = "rgba(255,255,255,0.62)";
 const SURFACE_2 = "rgba(255,255,255,0.4)";
@@ -32,21 +45,109 @@ const CASES = [
     scored: "10 Dec 2026, 08:12",
     stale: "Timeline updated 09:40 today",
     shared: "Opened from the patient's share link, sent 8 Dec 2026, 14:02.",
-    lead:
-      "Flagged High on 14 Mar 2021, two years four months before the simulated diagnosis date of 19 Jul 2023.",
+    lead: "Flagged High on 14 Mar 2021, two years four months before the simulated diagnosis date of 19 Jul 2023.",
     alt: null,
     need: null,
     evidence: [
-      { id: "e1", dir: "for", top: true, text: "HLA-B27 positive", res: { id: "obs-4411", type: "Observation", date: "14 Mar 2021", origin: "Record", snippet: "HLA-B27 antigen: DETECTED. Fairview Medicine, ordered by Dr. A. Reyes." } },
-      { id: "e2", dir: "for", top: true, text: "MRI lumbar spine notes bone marrow oedema at both sacroiliac joints", res: { id: "rep-2210", type: "DiagnosticReport", date: "02 Sep 2024", origin: "Record", snippet: "Subchondral bone marrow oedema involving both sacroiliac joints, iliac and sacral sides. Correlate clinically." } },
-      { id: "e3", dir: "for", top: true, text: "Stiffness on waking over 60 minutes, five mornings a week", res: { id: "intake-stiffness", type: "Intake response", date: "06 Dec 2026", origin: "You told us", snippet: "Stiffness when I wake lasts more than an hour and eases once I move around." } },
-      { id: "e4", dir: "for", text: "Pain settles within 48 hours on naproxen 500 mg twice daily", res: { id: "med-1180", type: "MedicationRequest", date: "11 Nov 2022", origin: "Record", snippet: "Naproxen 500 mg BD, 30 days. Follow-up note: good relief within two days." } },
-      { id: "e5", dir: "for", text: "Nine physiotherapy visits billed in 14 months with no spine imaging ordered", res: { id: "clm-7731", type: "Claim", date: "Feb 2022 to Apr 2023", origin: "Insurance claim", snippet: "CPT 97110, nine units across 14 months, Meridian Health Plan." } },
-      { id: "e6", dir: "against", text: "A 2019 note records pain worsening after heavy lifting, which fits mechanical strain", conflict: "Chronic lumbar strain", conflictNote: "Strain does not explain the night pain, the HLA-B27 result or the sacroiliac oedema that followed.", res: { id: "doc-0912", type: "DocumentReference", date: "22 Jun 2019", origin: "Record", snippet: "Pain worse after moving boxes at work. Impression: chronic lumbar strain. Advised rest and ibuprofen." } },
-      { id: "e7", dir: "against", text: "No peripheral arthritis, dactylitis or enthesitis recorded at any visit", res: { id: "enc-3380", type: "Encounter", date: "18 Jan 2026", origin: "Record", snippet: "Musculoskeletal: no joint swelling. Heel and Achilles non-tender." } },
+      {
+        id: "e1",
+        dir: "for",
+        top: true,
+        text: "HLA-B27 positive",
+        res: {
+          id: "obs-4411",
+          type: "Observation",
+          date: "14 Mar 2021",
+          origin: "Record",
+          snippet: "HLA-B27 antigen: DETECTED. Fairview Medicine, ordered by Dr. A. Reyes.",
+        },
+      },
+      {
+        id: "e2",
+        dir: "for",
+        top: true,
+        text: "MRI lumbar spine notes bone marrow oedema at both sacroiliac joints",
+        res: {
+          id: "rep-2210",
+          type: "DiagnosticReport",
+          date: "02 Sep 2024",
+          origin: "Record",
+          snippet:
+            "Subchondral bone marrow oedema involving both sacroiliac joints, iliac and sacral sides. Correlate clinically.",
+        },
+      },
+      {
+        id: "e3",
+        dir: "for",
+        top: true,
+        text: "Stiffness on waking over 60 minutes, five mornings a week",
+        res: {
+          id: "intake-stiffness",
+          type: "Intake response",
+          date: "06 Dec 2026",
+          origin: "You told us",
+          snippet: "Stiffness when I wake lasts more than an hour and eases once I move around.",
+        },
+      },
+      {
+        id: "e4",
+        dir: "for",
+        text: "Pain settles within 48 hours on naproxen 500 mg twice daily",
+        res: {
+          id: "med-1180",
+          type: "MedicationRequest",
+          date: "11 Nov 2022",
+          origin: "Record",
+          snippet: "Naproxen 500 mg BD, 30 days. Follow-up note: good relief within two days.",
+        },
+      },
+      {
+        id: "e5",
+        dir: "for",
+        text: "Nine physiotherapy visits billed in 14 months with no spine imaging ordered",
+        res: {
+          id: "clm-7731",
+          type: "Claim",
+          date: "Feb 2022 to Apr 2023",
+          origin: "Insurance claim",
+          snippet: "CPT 97110, nine units across 14 months, Meridian Health Plan.",
+        },
+      },
+      {
+        id: "e6",
+        dir: "against",
+        text: "A 2019 note records pain worsening after heavy lifting, which fits mechanical strain",
+        conflict: "Chronic lumbar strain",
+        conflictNote:
+          "Strain does not explain the night pain, the HLA-B27 result or the sacroiliac oedema that followed.",
+        res: {
+          id: "doc-0912",
+          type: "DocumentReference",
+          date: "22 Jun 2019",
+          origin: "Record",
+          snippet:
+            "Pain worse after moving boxes at work. Impression: chronic lumbar strain. Advised rest and ibuprofen.",
+        },
+      },
+      {
+        id: "e7",
+        dir: "against",
+        text: "No peripheral arthritis, dactylitis or enthesitis recorded at any visit",
+        res: {
+          id: "enc-3380",
+          type: "Encounter",
+          date: "18 Jan 2026",
+          origin: "Record",
+          snippet: "Musculoskeletal: no joint swelling. Heel and Achilles non-tender.",
+        },
+      },
     ],
     criteria: [
-      ["Inflammatory back pain", "Met", "Night pain in the second half of the night, eases on moving."],
+      [
+        "Inflammatory back pain",
+        "Met",
+        "Night pain in the second half of the night, eases on moving.",
+      ],
       ["Age at onset under 45", "Met", "First recorded back pain at age 34."],
       ["HLA-B27 positive", "Met", "Observation obs-4411, 14 Mar 2021."],
       ["Sacroiliitis on imaging", "Met", "Bilateral oedema on MRI, 02 Sep 2024."],
@@ -56,11 +157,35 @@ const CASES = [
       ["Family history of SpA", "Missing", "Question not answered at intake."],
     ],
     workup: [
-      { id: "w1", title: "CRP", subtitle: "No inflammatory marker since 2019. A current value either supports or weakens the flag." },
-      { id: "w2", title: "ESR", subtitle: "Read alongside CRP; a normal pair does not rule axSpA out on its own." },
-      { id: "w3", title: "HLA-B27", subtitle: "Already positive on 14 Mar 2021. Carry the result into the referral rather than repeating it." },
-      { id: "w4", title: "SI-joint MRI", subtitle: "The 2024 lumbar study was not a dedicated SI protocol. A targeted study grades the oedema." },
-      { id: "w5", title: "Rheumatology referral", subtitle: "Four met criteria plus imaging oedema. Rheumatology decides on treatment, not this tool." },
+      {
+        id: "w1",
+        title: "CRP",
+        subtitle:
+          "No inflammatory marker since 2019. A current value either supports or weakens the flag.",
+      },
+      {
+        id: "w2",
+        title: "ESR",
+        subtitle: "Read alongside CRP; a normal pair does not rule axSpA out on its own.",
+      },
+      {
+        id: "w3",
+        title: "HLA-B27",
+        subtitle:
+          "Already positive on 14 Mar 2021. Carry the result into the referral rather than repeating it.",
+      },
+      {
+        id: "w4",
+        title: "SI-joint MRI",
+        subtitle:
+          "The 2024 lumbar study was not a dedicated SI protocol. A targeted study grades the oedema.",
+      },
+      {
+        id: "w5",
+        title: "Rheumatology referral",
+        subtitle:
+          "Four met criteria plus imaging oedema. Rheumatology decides on treatment, not this tool.",
+      },
     ],
   },
   {
@@ -80,25 +205,116 @@ const CASES = [
     alt: "Osteitis condensans ilii",
     need: null,
     evidence: [
-      { id: "f1", dir: "for", top: true, text: "Low back and buttock pain for three years, worse after standing", res: { id: "intake-pattern", type: "Intake response", date: "05 Dec 2026", origin: "You told us", snippet: "Aches across the back of the pelvis after a long shift on my feet." } },
-      { id: "f2", dir: "for", top: true, text: "Pelvic X-ray reports sclerosis adjacent to both sacroiliac joints", res: { id: "rep-5512", type: "DiagnosticReport", date: "17 May 2025", origin: "Record", snippet: "Triangular sclerosis adjacent to the inferior sacroiliac joints, iliac side, joint spaces preserved, no erosion." } },
-      { id: "f3", dir: "for", text: "Two chiropractic claim runs in 2024 and 2025", res: { id: "clm-9043", type: "Claim", date: "2024 to 2025", origin: "Insurance claim", snippet: "CPT 98940, 16 units, Beacon Mutual." } },
-      { id: "f4", dir: "against", top: true, text: "Sclerosis is triangular, iliac-sided and without erosion, the hallmark of a look-alike", conflict: "Osteitis condensans ilii", conflictNote: "The named alternative explains the imaging and the post-partum timing. It does not explain night pain, and none is reported.", res: { id: "rep-5512", type: "DiagnosticReport", date: "17 May 2025", origin: "Record", snippet: "Joint spaces preserved, no erosion or ankylosis. Appearances favour osteitis condensans ilii." } },
-      { id: "f5", dir: "against", text: "HLA-B27 negative", res: { id: "obs-6620", type: "Observation", date: "03 Jun 2025", origin: "Record", snippet: "HLA-B27 antigen: NOT DETECTED." } },
-      { id: "f6", dir: "against", text: "No night pain and no clear NSAID response at intake", res: { id: "intake-night", type: "Intake response", date: "05 Dec 2026", origin: "You told us", snippet: "I sleep through. Ibuprofen helps about as much as a hot shower." } },
+      {
+        id: "f1",
+        dir: "for",
+        top: true,
+        text: "Low back and buttock pain for three years, worse after standing",
+        res: {
+          id: "intake-pattern",
+          type: "Intake response",
+          date: "05 Dec 2026",
+          origin: "You told us",
+          snippet: "Aches across the back of the pelvis after a long shift on my feet.",
+        },
+      },
+      {
+        id: "f2",
+        dir: "for",
+        top: true,
+        text: "Pelvic X-ray reports sclerosis adjacent to both sacroiliac joints",
+        res: {
+          id: "rep-5512",
+          type: "DiagnosticReport",
+          date: "17 May 2025",
+          origin: "Record",
+          snippet:
+            "Triangular sclerosis adjacent to the inferior sacroiliac joints, iliac side, joint spaces preserved, no erosion.",
+        },
+      },
+      {
+        id: "f3",
+        dir: "for",
+        text: "Two chiropractic claim runs in 2024 and 2025",
+        res: {
+          id: "clm-9043",
+          type: "Claim",
+          date: "2024 to 2025",
+          origin: "Insurance claim",
+          snippet: "CPT 98940, 16 units, Beacon Mutual.",
+        },
+      },
+      {
+        id: "f4",
+        dir: "against",
+        top: true,
+        text: "Sclerosis is triangular, iliac-sided and without erosion, the hallmark of a look-alike",
+        conflict: "Osteitis condensans ilii",
+        conflictNote:
+          "The named alternative explains the imaging and the post-partum timing. It does not explain night pain, and none is reported.",
+        res: {
+          id: "rep-5512",
+          type: "DiagnosticReport",
+          date: "17 May 2025",
+          origin: "Record",
+          snippet:
+            "Joint spaces preserved, no erosion or ankylosis. Appearances favour osteitis condensans ilii.",
+        },
+      },
+      {
+        id: "f5",
+        dir: "against",
+        text: "HLA-B27 negative",
+        res: {
+          id: "obs-6620",
+          type: "Observation",
+          date: "03 Jun 2025",
+          origin: "Record",
+          snippet: "HLA-B27 antigen: NOT DETECTED.",
+        },
+      },
+      {
+        id: "f6",
+        dir: "against",
+        text: "No night pain and no clear NSAID response at intake",
+        res: {
+          id: "intake-night",
+          type: "Intake response",
+          date: "05 Dec 2026",
+          origin: "You told us",
+          snippet: "I sleep through. Ibuprofen helps about as much as a hot shower.",
+        },
+      },
     ],
     criteria: [
       ["Inflammatory back pain", "Missing", "No night pain, no morning stiffness over 30 minutes."],
       ["Age at onset under 45", "Met", "Onset recorded at age 34."],
       ["HLA-B27 positive", "Missing", "Negative on 03 Jun 2025."],
-      ["Sacroiliitis on imaging", "Missing", "Sclerosis without erosion or oedema does not meet the definition."],
+      [
+        "Sacroiliitis on imaging",
+        "Missing",
+        "Sclerosis without erosion or oedema does not meet the definition.",
+      ],
       ["Good response to NSAIDs", "Missing", "No clear response reported."],
       ["Family history of SpA", "Missing", "None reported at intake."],
     ],
     workup: [
-      { id: "x1", title: "CRP", subtitle: "A normal value supports the look-alike reading and closes the question faster." },
-      { id: "x2", title: "SI-joint MRI", subtitle: "Only if night pain appears. Oedema would move this case; sclerosis alone will not." },
-      { id: "x3", title: "Pelvic floor and gait review", subtitle: "Fits the post-partum pattern named as the alternative." },
+      {
+        id: "x1",
+        title: "CRP",
+        subtitle: "A normal value supports the look-alike reading and closes the question faster.",
+      },
+      {
+        id: "x2",
+        title: "SI-joint MRI",
+        subtitle:
+          "Only if night pain appears. Oedema would move this case; sclerosis alone will not.",
+      },
+      {
+        id: "x3",
+        title: "Pelvic floor and gait review",
+        subtitle: "Fits the post-partum pattern named as the alternative.",
+      },
     ],
   },
   {
@@ -123,7 +339,19 @@ const CASES = [
       "Claims before Jun 2026 from the prior payer, Meridian Health Plan.",
     ],
     evidence: [
-      { id: "g1", dir: "for", top: true, text: "Two urgent care visits for low back pain in seven months", res: { id: "enc-7701", type: "Encounter", date: "14 Aug 2026", origin: "Record", snippet: "Low back pain, no red flags. Advised NSAIDs and review if persisting." } },
+      {
+        id: "g1",
+        dir: "for",
+        top: true,
+        text: "Two urgent care visits for low back pain in seven months",
+        res: {
+          id: "enc-7701",
+          type: "Encounter",
+          date: "14 Aug 2026",
+          origin: "Record",
+          snippet: "Low back pain, no red flags. Advised NSAIDs and review if persisting.",
+        },
+      },
     ],
     criteria: [
       ["Inflammatory back pain", "Missing", "Intake incomplete, questions unanswered."],
@@ -137,19 +365,57 @@ const CASES = [
 ];
 
 const DEC_FIELDS = [
-  { key: "decision", label: "Your decision", type: "select", required: true, options: ["Agree", "Disagree", "Need more info"] },
-  { key: "reason", label: "Reason", type: "textarea", required: true, placeholder: "What made you agree, disagree or hold?" },
+  {
+    key: "decision",
+    label: "Your decision",
+    type: "select",
+    required: true,
+    options: ["Agree", "Disagree", "Need more info"],
+  },
+  {
+    key: "reason",
+    label: "Reason",
+    type: "textarea",
+    required: true,
+    placeholder: "What made you agree, disagree or hold?",
+  },
 ];
 const OUT_FIELDS = [
-  { key: "hla_b27", label: "HLA-B27", type: "select", required: true, options: ["Negative", "Positive", "Not done"] },
-  { key: "crp", label: "CRP", type: "select", required: true, options: ["Negative, within range", "Raised", "Not done"] },
-  { key: "mri", label: "SI-joint MRI", type: "select", required: true, options: ["Negative", "Sacroiliitis seen", "Not done"] },
-  { key: "details", label: "Notes for the record", type: "textarea", placeholder: "Dates, ordering clinician, anything the engine should keep." },
+  {
+    key: "hla_b27",
+    label: "HLA-B27",
+    type: "select",
+    required: true,
+    options: ["Negative", "Positive", "Not done"],
+  },
+  {
+    key: "crp",
+    label: "CRP",
+    type: "select",
+    required: true,
+    options: ["Negative, within range", "Raised", "Not done"],
+  },
+  {
+    key: "mri",
+    label: "SI-joint MRI",
+    type: "select",
+    required: true,
+    options: ["Negative", "Sacroiliitis seen", "Not done"],
+  },
+  {
+    key: "details",
+    label: "Notes for the record",
+    type: "textarea",
+    placeholder: "Dates, ordering clinician, anything the engine should keep.",
+  },
 ];
 
 const Frame = ({ children, className, pad }) => (
   <div className={className} style={{ border: "1px solid " + brand.primaryColor, padding: "3px" }}>
-    <div className={pad || "p-6"} style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE, height: "100%" }}>
+    <div
+      className={pad || "p-6"}
+      style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE, height: "100%" }}
+    >
       {children}
     </div>
   </div>
@@ -169,7 +435,11 @@ export default function Screen() {
   const [tab, setTab] = React.useState("evidence");
   const [open, setOpen] = React.useState(null);
   const [decisions, setDecisions] = React.useState({
-    "hero-03": { decision: "Need more info", reason: "The pelvic film reads as a look-alike, but I want a CRP before I close it out.", when: "04 Dec 2026, 11:20" },
+    "hero-03": {
+      decision: "Need more info",
+      reason: "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
+      when: "04 Dec 2026, 11:20",
+    },
   });
   const [editing, setEditing] = React.useState(false);
   const [outcomes, setOutcomes] = React.useState({});
@@ -181,7 +451,11 @@ export default function Screen() {
 
   const c = CASES[idx];
   const outcome = outcomes[c.id];
-  const ruledOut = outcome && outcome.hla_b27 === "Negative" && outcome.crp.indexOf("Negative") === 0 && outcome.mri === "Negative";
+  const ruledOut =
+    outcome &&
+    outcome.hla_b27 === "Negative" &&
+    outcome.crp.indexOf("Negative") === 0 &&
+    outcome.mri === "Negative";
   const tier = ruledOut ? "Low" : c.tier;
   const decision = decisions[c.id];
 
@@ -200,8 +474,13 @@ export default function Screen() {
   const go = (d) => {
     clearTimeout(timer.current);
     setIdx((idx + d + CASES.length) % CASES.length);
-    setTab("evidence"); setOpen(null); setEditing(false); setOutcomeOpen(false);
-    setPending(null); setScoring("idle"); setFresh(false);
+    setTab("evidence");
+    setOpen(null);
+    setEditing(false);
+    setOutcomeOpen(false);
+    setPending(null);
+    setScoring("idle");
+    setFresh(false);
   };
 
   const rescore = () => {
@@ -209,7 +488,10 @@ export default function Screen() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       if (c.need) setScoring("error");
-      else { setScoring("idle"); setFresh(true); }
+      else {
+        setScoring("idle");
+        setFresh(true);
+      }
     }, 1100);
   };
 
@@ -220,7 +502,8 @@ export default function Screen() {
     fontFamily: brand.fontHeading,
     letterSpacing: "0.22em",
   };
-  const TierIcon = tier === "High" ? AlertCircle : tier === "Insufficient history" ? Clock : CheckCircle;
+  const TierIcon =
+    tier === "High" ? AlertCircle : tier === "Insufficient history" ? Clock : CheckCircle;
   const evFor = c.evidence.filter((e) => e.dir === "for");
   const evAgainst = c.evidence.filter((e) => e.dir === "against");
 
@@ -234,28 +517,56 @@ export default function Screen() {
             aria-expanded={open === e.id}
             onClick={() => setOpen(open === e.id ? null : e.id)}
           >
-            <span className="mt-1 h-2 w-2 shrink-0 rotate-45" style={{ backgroundColor: brand.accentColor }} aria-hidden="true" />
+            <span
+              className="mt-1 h-2 w-2 shrink-0 rotate-45"
+              style={{ backgroundColor: brand.accentColor }}
+              aria-hidden="true"
+            />
             <span className="flex-1">
               <span className="block text-[15px] leading-6">{e.text}</span>
-              <span className="mt-1 block text-[13px]" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+              <span
+                className="mt-1 block text-[13px]"
+                style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+              >
                 {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
               </span>
               {e.conflict ? (
-                <span className="mt-2 block px-3 py-2 text-[13px] leading-5" style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}>
+                <span
+                  className="mt-2 block px-3 py-2 text-[13px] leading-5"
+                  style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}
+                >
                   Conflicting label on file: <strong>{e.conflict}</strong>. {e.conflictNote}
                 </span>
               ) : null}
             </span>
-            <ChevronDown size={16} aria-hidden="true" className="mt-1 shrink-0 transition-transform duration-150" style={{ transform: open === e.id ? "rotate(180deg)" : "none" }} />
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className="mt-1 shrink-0 transition-transform duration-150"
+              style={{ transform: open === e.id ? "rotate(180deg)" : "none" }}
+            />
           </button>
           {open === e.id ? (
-            <div className="ds-in mt-3 ml-5 p-4" style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE_2 }}>
-              <h4 className="text-[11px]" style={HEAD}>Source record</h4>
+            <div
+              className="ds-in mt-3 ml-5 p-4"
+              style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE_2 }}
+            >
+              <h4 className="text-[11px]" style={HEAD}>
+                Source record
+              </h4>
               <p className="mt-2 text-[14px] leading-6">“{e.res.snippet}”</p>
-              <dl className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]" style={{ fontVariantNumeric: "tabular-nums" }}>
-                <dt style={{ color: MUTED }}>Resource</dt><dd className="col-span-2">{e.res.type}, {e.res.id}</dd>
-                <dt style={{ color: MUTED }}>Date</dt><dd className="col-span-2">{e.res.date}</dd>
-                <dt style={{ color: MUTED }}>Source origin</dt><dd className="col-span-2">{e.res.origin}</dd>
+              <dl
+                className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]"
+                style={{ fontVariantNumeric: "tabular-nums" }}
+              >
+                <dt style={{ color: MUTED }}>Resource</dt>
+                <dd className="col-span-2">
+                  {e.res.type}, {e.res.id}
+                </dd>
+                <dt style={{ color: MUTED }}>Date</dt>
+                <dd className="col-span-2">{e.res.date}</dd>
+                <dt style={{ color: MUTED }}>Source origin</dt>
+                <dd className="col-span-2">{e.res.origin}</dd>
               </dl>
               <Button className="mt-4" variant="secondary" onClick={() => navigate("health-story")}>
                 <FileText size={14} aria-hidden="true" /> Open in the timeline
@@ -268,7 +579,10 @@ export default function Screen() {
   );
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-8" style={{ fontFamily: brand.fontBody, color: brand.primaryColor }}>
+    <div
+      className="mx-auto max-w-5xl px-6 py-8"
+      style={{ fontFamily: brand.fontBody, color: brand.primaryColor }}
+    >
       <style>{`@keyframes dsIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .ds-in{animation:dsIn .18s ease-out}
 .ds-f:focus-visible{outline:2px solid ${brand.primaryColor};outline-offset:2px}
@@ -279,22 +593,38 @@ export default function Screen() {
           <ArrowLeft size={14} aria-hidden="true" /> Back to the worklist
         </Button>
         <div className="flex items-center gap-2" style={{ fontVariantNumeric: "tabular-nums" }}>
-          <Button variant="ghost" aria-label="Previous case in the worklist" onClick={() => go(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
-          <span className="text-[13px]" style={{ color: MUTED }}>Case {idx + 1} of {CASES.length}</span>
-          <Button variant="ghost" aria-label="Next case in the worklist" onClick={() => go(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+          <Button variant="ghost" aria-label="Previous case in the worklist" onClick={() => go(-1)}>
+            <ChevronLeft size={16} aria-hidden="true" />
+          </Button>
+          <span className="text-[13px]" style={{ color: MUTED }}>
+            Case {idx + 1} of {CASES.length}
+          </span>
+          <Button variant="ghost" aria-label="Next case in the worklist" onClick={() => go(1)}>
+            <ChevronRight size={16} aria-hidden="true" />
+          </Button>
         </div>
       </div>
 
       <header className="mt-6 text-center">
-        <h1 className="text-[22px]" style={HEAD}>Case summary</h1>
-        <p className="mt-3 text-[17px]" style={{ fontFamily: brand.fontHeading, letterSpacing: "0.08em" }}>
+        <h1 className="text-[22px]" style={HEAD}>
+          Case summary
+        </h1>
+        <p
+          className="mt-3 text-[17px]"
+          style={{ fontFamily: brand.fontHeading, letterSpacing: "0.08em" }}
+        >
           {c.name}, {c.id}
         </p>
-        <p className="mt-1 text-[14px]" style={{ color: MUTED }}>{c.meta}</p>
+        <p className="mt-1 text-[14px]" style={{ color: MUTED }}>
+          {c.meta}
+        </p>
       </header>
 
       {c.shared ? (
-        <p className="mt-4 px-4 py-2 text-center text-[13px]" style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}>
+        <p
+          className="mt-4 px-4 py-2 text-center text-[13px]"
+          style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}
+        >
           {c.shared}
         </p>
       ) : null}
@@ -304,7 +634,9 @@ export default function Screen() {
       <Frame pad="p-8">
         {scoring === "busy" ? (
           <div className="animate-pulse space-y-4 text-center" aria-live="polite">
-            <p className="text-[11px]" style={{ ...HEAD, color: MUTED }}>Rescoring from the latest timeline</p>
+            <p className="text-[11px]" style={{ ...HEAD, color: MUTED }}>
+              Rescoring from the latest timeline
+            </p>
             <div className="mx-auto h-12 w-64" style={{ backgroundColor: "rgba(18,32,28,0.10)" }} />
             <div className="mx-auto h-4 w-3/4" style={{ backgroundColor: "rgba(18,32,28,0.10)" }} />
             <div className="mx-auto h-4 w-1/2" style={{ backgroundColor: "rgba(18,32,28,0.10)" }} />
@@ -315,18 +647,26 @@ export default function Screen() {
               <AlertCircle size={16} aria-hidden="true" /> Scoring stopped
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-[15px] leading-6">
-              The engine needs intake answers before it can rescore {c.id}. Two of nine questions are answered, so the
-              rules run out of input at the stiffness question. The earlier result is still shown below.
+              The engine needs intake answers before it can rescore {c.id}. Two of nine questions
+              are answered, so the rules run out of input at the stiffness question. The earlier
+              result is still shown below.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-3">
               <Button onClick={rescore}>Try the rescore again</Button>
-              <Button variant="secondary" onClick={() => navigate("intake")}>Open the symptom intake</Button>
+              <Button variant="secondary" onClick={() => navigate("intake")}>
+                Open the symptom intake
+              </Button>
             </div>
           </div>
         ) : (
           <div className="text-center">
-            <p className="text-[11px]" style={{ ...HEAD, color: MUTED }}>Risk tier</p>
-            <p className="mt-3 inline-flex items-center gap-3 px-6 py-3 text-[28px]" style={tierBox}>
+            <p className="text-[11px]" style={{ ...HEAD, color: MUTED }}>
+              Risk tier
+            </p>
+            <p
+              className="mt-3 inline-flex items-center gap-3 px-6 py-3 text-[28px]"
+              style={tierBox}
+            >
               <TierIcon size={20} aria-hidden="true" /> {tier}
             </p>
             {ruledOut ? (
@@ -336,28 +676,46 @@ export default function Screen() {
             ) : null}
             <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-7">{c.reason}</p>
             {c.alt ? (
-              <p className="mx-auto mt-4 max-w-xl px-4 py-2 text-[14px]" style={{ border: "1px solid " + brand.accentColor }}>
+              <p
+                className="mx-auto mt-4 max-w-xl px-4 py-2 text-[14px]"
+                style={{ border: "1px solid " + brand.accentColor }}
+              >
                 Named alternative: <strong>{c.alt}</strong>
               </p>
             ) : null}
             {c.lead ? (
-              <p className="mx-auto mt-4 flex max-w-xl items-center justify-center gap-2 text-[13px]" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+              <p
+                className="mx-auto mt-4 flex max-w-xl items-center justify-center gap-2 text-[13px]"
+                style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+              >
                 <Clock size={14} aria-hidden="true" /> {c.lead}
               </p>
             ) : null}
 
-            <div className="mx-auto mt-6 grid max-w-md grid-cols-2 gap-6 text-left" style={{ fontVariantNumeric: "tabular-nums" }}>
+            <div
+              className="mx-auto mt-6 grid max-w-md grid-cols-2 gap-6 text-left"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
               <Stat label="Model score" value={c.score} hint="Rules plus static model artifact" />
               <Stat label="History reachable" value={c.reach} hint={c.reachHint} />
             </div>
 
             {c.need ? (
-              <div className="mx-auto mt-6 max-w-2xl p-5 text-left" style={{ border: "1px solid " + brand.accentColor }}>
-                <h2 className="text-[12px]" style={HEAD}>What we need</h2>
+              <div
+                className="mx-auto mt-6 max-w-2xl p-5 text-left"
+                style={{ border: "1px solid " + brand.accentColor }}
+              >
+                <h2 className="text-[12px]" style={HEAD}>
+                  What we need
+                </h2>
                 <ul className="mt-3 space-y-2 text-[14px] leading-6">
                   {c.need.map((n) => (
                     <li key={n} className="flex gap-3">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rotate-45" style={{ backgroundColor: brand.accentColor }} aria-hidden="true" />
+                      <span
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rotate-45"
+                        style={{ backgroundColor: brand.accentColor }}
+                        aria-hidden="true"
+                      />
                       <span>{n}</span>
                     </li>
                   ))}
@@ -366,16 +724,23 @@ export default function Screen() {
             ) : null}
 
             <Rule className="my-7" />
-            <h2 className="text-[12px]" style={HEAD}>Top evidence</h2>
+            <h2 className="text-[12px]" style={HEAD}>
+              Top evidence
+            </h2>
             <div className="mx-auto mt-2 max-w-2xl text-left">
               <EvidenceList items={c.evidence.filter((e) => e.top)} />
             </div>
 
-            <p className="mt-6 text-[13px]" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+            <p
+              className="mt-6 text-[13px]"
+              style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+            >
               {fresh ? "Scored just now" : "Scored " + c.scored}
               {c.stale && !fresh ? ". " + c.stale : ""}
             </p>
-            <Button className="mt-3" variant="secondary" onClick={rescore}>Rescore from the latest timeline</Button>
+            <Button className="mt-3" variant="secondary" onClick={rescore}>
+              Rescore from the latest timeline
+            </Button>
           </div>
         )}
       </Frame>
@@ -390,20 +755,31 @@ export default function Screen() {
           { key: "decision", label: "Decision and outcome" },
         ]}
         active={tab}
-        onChange={(k) => { setTab(k); setOpen(null); }}
+        onChange={(k) => {
+          setTab(k);
+          setOpen(null);
+        }}
       />
 
       <div className="mt-6">
         {tab === "evidence" ? (
           <div className="grid gap-6 md:grid-cols-2">
             <Frame>
-              <h2 className="text-[12px]" style={HEAD}>Evidence for the flag</h2>
-              <div className="mt-2"><EvidenceList items={evFor} /></div>
+              <h2 className="text-[12px]" style={HEAD}>
+                Evidence for the flag
+              </h2>
+              <div className="mt-2">
+                <EvidenceList items={evFor} />
+              </div>
             </Frame>
             <Frame>
-              <h2 className="text-[12px]" style={HEAD}>Evidence against</h2>
+              <h2 className="text-[12px]" style={HEAD}>
+                Evidence against
+              </h2>
               {evAgainst.length ? (
-                <div className="mt-2"><EvidenceList items={evAgainst} /></div>
+                <div className="mt-2">
+                  <EvidenceList items={evAgainst} />
+                </div>
               ) : (
                 <div className="mt-4">
                   <Empty
@@ -418,14 +794,25 @@ export default function Screen() {
 
         {tab === "criteria" ? (
           <Frame>
-            <h2 className="text-[12px]" style={HEAD}>Criteria met and missing</h2>
+            <h2 className="text-[12px]" style={HEAD}>
+              Criteria met and missing
+            </h2>
             <p className="mt-2 text-[14px]" style={{ color: MUTED }}>
               Filter by status to see only what is still open.
             </p>
             <div className="mt-4">
               <DataTable
-                columns={[{ key: "criterion_name", label: "Criterion" }, { key: "status", label: "Status" }, { key: "detail", label: "Detail" }]}
-                rows={c.criteria.map((r, i) => ({ id: c.id + "-cr-" + i, criterion_name: r[0], status: r[1], detail: r[2] }))}
+                columns={[
+                  { key: "criterion_name", label: "Criterion" },
+                  { key: "status", label: "Status" },
+                  { key: "detail", label: "Detail" },
+                ]}
+                rows={c.criteria.map((r, i) => ({
+                  id: c.id + "-cr-" + i,
+                  criterion_name: r[0],
+                  status: r[1],
+                  detail: r[2],
+                }))}
                 searchKeys={["criterion_name", "detail"]}
                 filterKey="status"
                 pageSize={8}
@@ -437,14 +824,17 @@ export default function Screen() {
 
         {tab === "workup" ? (
           <Frame>
-            <h2 className="text-[12px]" style={HEAD}>Suggested workup, with the reasoning</h2>
+            <h2 className="text-[12px]" style={HEAD}>
+              Suggested workup, with the reasoning
+            </h2>
             {c.workup.length ? (
               <>
                 <div className="mt-4">
                   <DataList items={c.workup} layout="rows" state="ready" />
                 </div>
                 <p className="mt-5 text-[13px] leading-5" style={{ color: MUTED }}>
-                  Suggestions only. DiagnosAI does not order, schedule, treat or bill, and it does not diagnose.
+                  Suggestions only. DiagnosAI does not order, schedule, treat or bill, and it does
+                  not diagnose.
                 </p>
               </>
             ) : (
@@ -452,7 +842,11 @@ export default function Screen() {
                 <Empty
                   title="No workup suggested yet"
                   description="With seven months of history and an unfinished intake, a test list would read as a plan it cannot support. Fill the What we need list first, then rescore."
-                  action={<Button variant="secondary" onClick={() => navigate("intake")}>Open the symptom intake</Button>}
+                  action={
+                    <Button variant="secondary" onClick={() => navigate("intake")}>
+                      Open the symptom intake
+                    </Button>
+                  }
                 />
               </div>
             )}
@@ -462,12 +856,17 @@ export default function Screen() {
         {tab === "decision" ? (
           <div className="space-y-6">
             <Frame>
-              <h2 className="text-[12px]" style={HEAD}>Your decision</h2>
+              <h2 className="text-[12px]" style={HEAD}>
+                Your decision
+              </h2>
               {decision && !editing ? (
                 <div className="ds-in mt-4">
                   <div className="flex flex-wrap items-center gap-3">
                     <Badge variant="accent">{decision.decision}</Badge>
-                    <span className="text-[13px]" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+                    <span
+                      className="text-[13px]"
+                      style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+                    >
                       Recorded {decision.when}
                     </span>
                   </div>
@@ -479,7 +878,8 @@ export default function Screen() {
               ) : (
                 <>
                   <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }}>
-                    Agree, disagree or hold. The reason is stored against the case and used to tune the engine.
+                    Agree, disagree or hold. The reason is stored against the case and used to tune
+                    the engine.
                   </p>
                   <div className="mt-4">
                     <DataForm
@@ -488,7 +888,10 @@ export default function Screen() {
                       submitLabel="Record decision"
                       successMessage="Decision recorded against this case."
                       onSubmit={(v) => {
-                        setDecisions({ ...decisions, [c.id]: { decision: v.decision, reason: v.reason, when: "Just now" } });
+                        setDecisions({
+                          ...decisions,
+                          [c.id]: { decision: v.decision, reason: v.reason, when: "Just now" },
+                        });
                         setEditing(false);
                       }}
                     />
@@ -498,34 +901,46 @@ export default function Screen() {
             </Frame>
 
             <Frame>
-              <h2 className="text-[12px]" style={HEAD}>Workup outcome</h2>
+              <h2 className="text-[12px]" style={HEAD}>
+                Workup outcome
+              </h2>
               {c.tier === "Insufficient history" ? (
                 <p className="mt-3 text-[15px] leading-6">
-                  There is nothing to record yet. A case at Insufficient history has no flag to lower, and a negative
-                  result here would not become a Low.
+                  There is nothing to record yet. A case at Insufficient history has no flag to
+                  lower, and a negative result here would not become a Low.
                 </p>
               ) : outcome ? (
                 <div className="ds-in mt-4 text-[15px] leading-6">
                   <p style={{ fontVariantNumeric: "tabular-nums" }}>
-                    HLA-B27 {outcome.hla_b27}. CRP {outcome.crp}. SI-joint MRI {outcome.mri}. Recorded {outcome.when}.
+                    HLA-B27 {outcome.hla_b27}. CRP {outcome.crp}. SI-joint MRI {outcome.mri}.
+                    Recorded {outcome.when}.
                   </p>
-                  {outcome.details ? <p className="mt-2" style={{ color: MUTED }}>{outcome.details}</p> : null}
+                  {outcome.details ? (
+                    <p className="mt-2" style={{ color: MUTED }}>
+                      {outcome.details}
+                    </p>
+                  ) : null}
                   <div className="mt-4 p-4" style={{ border: "1px solid " + brand.accentColor }}>
                     {ruledOut ? (
                       <>
-                        <p className="text-[12px]" style={HEAD}>Tier lowered to Low</p>
+                        <p className="text-[12px]" style={HEAD}>
+                          Tier lowered to Low
+                        </p>
                         <p className="mt-2">
-                          The patient's visit-prep update now reads: your tests for inflammation and the HLA-B27 marker
-                          came back clear, and the scan of your lower back joints showed no inflammation. Nothing in this
-                          round points to a long-term inflammatory cause.
+                          The patient's visit-prep update now reads: your tests for inflammation and
+                          the HLA-B27 marker came back clear, and the scan of your lower back joints
+                          showed no inflammation. Nothing in this round points to a long-term
+                          inflammatory cause.
                         </p>
                       </>
                     ) : (
                       <>
-                        <p className="text-[12px]" style={HEAD}>Tier unchanged at {tier}</p>
+                        <p className="text-[12px]" style={HEAD}>
+                          Tier unchanged at {tier}
+                        </p>
                         <p className="mt-2">
-                          Not every result came back clear, so the workup does not rule the pattern out. The patient's
-                          visit-prep sheet is unchanged.
+                          Not every result came back clear, so the workup does not rule the pattern
+                          out. The patient's visit-prep sheet is unchanged.
                         </p>
                       </>
                     )}
@@ -534,8 +949,8 @@ export default function Screen() {
               ) : outcomeOpen ? (
                 <div className="ds-in mt-4">
                   <p className="text-[14px] leading-6" style={{ color: MUTED }}>
-                    Record what came back. A clear result on all three lowers the tier and regenerates the patient's
-                    visit-prep update.
+                    Record what came back. A clear result on all three lowers the tier and
+                    regenerates the patient's visit-prep update.
                   </p>
                   <div className="mt-4">
                     <DataForm
@@ -545,32 +960,63 @@ export default function Screen() {
                       onSubmit={(v) => setPending(v)}
                     />
                   </div>
-                  <Button className="mt-4" variant="ghost" onClick={() => { setOutcomeOpen(false); setPending(null); }}>Cancel</Button>
+                  <Button
+                    className="mt-4"
+                    variant="ghost"
+                    onClick={() => {
+                      setOutcomeOpen(false);
+                      setPending(null);
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
               ) : (
                 <>
                   <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }}>
-                    HLA-B27, CRP and SI-joint MRI. Recording a clear result on all three lowers the tier.
+                    HLA-B27, CRP and SI-joint MRI. Recording a clear result on all three lowers the
+                    tier.
                   </p>
-                  <Button className="mt-4" onClick={() => setOutcomeOpen(true)}>Record workup outcome</Button>
+                  <Button className="mt-4" onClick={() => setOutcomeOpen(true)}>
+                    Record workup outcome
+                  </Button>
                 </>
               )}
 
               {pending ? (
-                <div className="ds-in mt-5 p-5" role="alertdialog" aria-label="Confirm the workup outcome" style={{ border: "1px solid " + brand.primaryColor }}>
-                  <p className="text-[12px]" style={HEAD}>Confirm</p>
-                  <p className="mt-2 text-[15px] leading-6" style={{ fontVariantNumeric: "tabular-nums" }}>
+                <div
+                  className="ds-in mt-5 p-5"
+                  role="alertdialog"
+                  aria-label="Confirm the workup outcome"
+                  style={{ border: "1px solid " + brand.primaryColor }}
+                >
+                  <p className="text-[12px]" style={HEAD}>
+                    Confirm
+                  </p>
+                  <p
+                    className="mt-2 text-[15px] leading-6"
+                    style={{ fontVariantNumeric: "tabular-nums" }}
+                  >
                     HLA-B27 {pending.hla_b27}, CRP {pending.crp}, SI-joint MRI {pending.mri}.{" "}
-                    {pending.hla_b27 === "Negative" && pending.crp.indexOf("Negative") === 0 && pending.mri === "Negative"
-                      ? "This moves " + c.name + " from " + c.tier + " to Low and regenerates the patient's update."
+                    {pending.hla_b27 === "Negative" &&
+                    pending.crp.indexOf("Negative") === 0 &&
+                    pending.mri === "Negative"
+                      ? "This moves " +
+                        c.name +
+                        " from " +
+                        c.tier +
+                        " to Low and regenerates the patient's update."
                       : "This is kept on the case and the tier stays at " + c.tier + "."}
                   </p>
                   <div className="mt-4 flex gap-3">
-                    <Button variant="secondary" onClick={() => setPending(null)}>Cancel</Button>
+                    <Button variant="secondary" onClick={() => setPending(null)}>
+                      Cancel
+                    </Button>
                     <Button
                       onClick={() => {
                         setOutcomes({ ...outcomes, [c.id]: { ...pending, when: "Just now" } });
-                        setPending(null); setOutcomeOpen(false);
+                        setPending(null);
+                        setOutcomeOpen(false);
                       }}
                     >
                       <Check size={14} aria-hidden="true" /> Record outcome
@@ -585,7 +1031,8 @@ export default function Screen() {
 
       <Rule className="my-8" />
       <p className="pb-4 text-center text-[13px] leading-6" style={{ color: MUTED }}>
-        DiagnosAI supports the clinician's decision. It does not diagnose, order, schedule, treat or bill.
+        DiagnosAI supports the clinician's decision. It does not diagnose, order, schedule, treat or
+        bill.
       </p>
     </div>
   );
