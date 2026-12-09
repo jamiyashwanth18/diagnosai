@@ -45,6 +45,9 @@ class Patient(Base):
     # "insufficient" keeps them out of the risk-sorted worklist groups (AC-067, TC-022).
     history_status: Mapped[str] = mapped_column(String(20), nullable=False, default="sufficient")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    # The persona identifier an ingested bundle was uploaded under (AC-013); null for a
+    # patient seeded outside the ingestion pipeline.
+    persona_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class TimelineItem(Base):
@@ -96,6 +99,21 @@ class FhirResource(Base):
     # "record" (clinical bundle), "insurance_claim" or "patient_reported" (intake answer).
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class IngestJob(Base):
+    """One row per /ingest call, so a later GET /ingest/{job_id} can report its status.
+
+    Processing runs synchronously inside the request, so a job is always written as
+    already "completed"; the row exists so a job id names something real to poll.
+    """
+
+    __tablename__ = "ingest_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 

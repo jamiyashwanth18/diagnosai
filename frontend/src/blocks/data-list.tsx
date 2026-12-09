@@ -135,7 +135,6 @@ export function DataList(props: DataListProps) {
                 : undefined
             }
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- also runs in the preview and the Vite app, which have no next/image */}
             {item.image ? (
               <img
                 data-slot="image"

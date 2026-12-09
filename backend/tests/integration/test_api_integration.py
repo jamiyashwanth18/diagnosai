@@ -52,7 +52,7 @@ def test_tc021_intake_answer_is_persisted_and_appears_on_the_timeline(
     stiffness_item = next(
         item
         for item in timeline
-        if "morning stiffness" in item.get("question", "") or "stiffness" in str(item)
+        if "stiffness" in " ".join(str(v) for v in item.values() if v is not None)
     )
     assert stiffness_item["source"] == "patient-reported"
 

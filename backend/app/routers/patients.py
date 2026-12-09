@@ -5,11 +5,13 @@ signed-in clinician (AC-068, NFR-007). The logic lives in app/services.py; these
 only translate HTTP in and out of it (AC-067).
 """
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
+from app.api_model import ApiModel
 from app.database import get_db
 from app.routers import protected_router
 from app.schemas import (
@@ -17,23 +19,60 @@ from app.schemas import (
     DecisionRequest,
     DecisionResponse,
     EvidenceItemOut,
+    FhirResourceOut,
     IntakeAnswerRequest,
     IntakeAnswerResponse,
     ScoreTriggerResponse,
-    TimelineItemOut,
-    TimelineResponse,
     WorkupItemOut,
 )
 from app.services import (
     get_case_summary,
     get_decision,
+    get_fhir_resource,
     get_timeline,
+    list_patients,
     record_decision,
     record_intake_answer,
+    source_label,
     trigger_score,
 )
 
 router = protected_router(prefix="/patients", tags=["Patients"])
+
+
+# Extends the approved TimelineItemOut/TimelineResponse (app/schemas.py) with the
+# resource_type/resource_id a canonical FHIR resource carries on the timeline (AC-013,
+# AC-067); both new fields are optional, so a session-based timeline item that has
+# neither still serializes exactly as the approved schema describes.
+class TimelineItemOut(ApiModel):
+    date: datetime
+    source: str
+    summary: str
+    question: str | None = None
+    answer: str | None = None
+    resource_type: str | None = None
+    resource_id: str | None = None
+
+
+class TimelineResponse(ApiModel):
+    timeline: list[TimelineItemOut]
+
+
+class PatientOut(ApiModel):
+    id: str
+    persona_id: str | None = None
+
+
+class PatientsResponse(ApiModel):
+    patients: list[PatientOut]
+
+
+@router.get("")
+def list_patients_endpoint(db: Annotated[Session, Depends(get_db)]) -> PatientsResponse:
+    patients = list_patients(db)
+    return PatientsResponse(
+        patients=[PatientOut(id=patient.id, persona_id=patient.persona_id) for patient in patients]
+    )
 
 
 @router.post("/{patient_id}/score")
@@ -61,20 +100,37 @@ def submit_intake_answer(
     return IntakeAnswerResponse()
 
 
-@router.get("/{patient_id}/timeline")
+@router.get("/{patient_id}/timeline", response_model_exclude_none=True)
 def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> TimelineResponse:
     items = get_timeline(db, patient_id)
     return TimelineResponse(
         timeline=[
             TimelineItemOut(
-                date=item.occurred_at,
-                source=item.source,
-                summary=item.summary,
-                question=item.question,
-                answer=item.answer,
+                date=entry["date"],
+                source=entry["source"],
+                summary=entry["summary"],
+                question=entry["question"],
+                answer=entry["answer"],
+                resource_type=entry["resource_type"],
+                resource_id=entry["resource_id"],
             )
-            for item in items
+            for entry in items
         ]
+    )
+
+
+@router.get("/{patient_id}/resources/{resource_id}")
+def get_resource(
+    patient_id: str, resource_id: str, db: Annotated[Session, Depends(get_db)]
+) -> FhirResourceOut:
+    resource = get_fhir_resource(db, patient_id, resource_id)
+    return FhirResourceOut(
+        id=resource.id,
+        patient_id=resource.patient_id,
+        resource_type=resource.resource_type,
+        source=source_label(resource.source),
+        data=resource.data,
+        created_at=resource.created_at,
     )
 
 

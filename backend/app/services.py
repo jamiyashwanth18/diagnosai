@@ -3,6 +3,9 @@ business logic for ingestion, timeline, scoring, worklist, case summary and deci
 (US-029). Routers stay thin HTTP wrappers; the rules tested in tests/unit live here.
 """
 
+import csv
+import io
+import json
 import os
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -12,11 +15,13 @@ from sqlalchemy.orm import Session
 
 from app.errors import (
     fhir_resource_not_found,
+    ingest_job_not_found,
+    invalid_ingest_format,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
-from app.models import Decision, FhirResource, Patient, Score, TimelineItem
+from app.models import Decision, FhirResource, IngestJob, Patient, Score, TimelineItem
 
 SERVICES = {
     "redis": "REDIS_URL",
@@ -102,9 +107,33 @@ def get_case_summary(db: Session, patient_id: str) -> Score:
     return score
 
 
-def record_intake_answer(db: Session, patient_id: str, question: str, answer: str) -> TimelineItem:
-    """Store a patient-reported intake answer and add it to the timeline (AC-067)."""
+def record_intake_answer(
+    db: Session, patient_id: str, question: str, answer: str
+) -> TimelineItem | FhirResource:
+    """Store a patient-reported intake answer and add it to the timeline (AC-067).
+
+    A patient built from the canonical FHIR ingestion pipeline (US-005) already holds
+    its records as FhirResource rows; its intake answer is stored the same way, as an
+    Observation tagged patient-reported, so it reads back tagged "You told us" (AC-014)
+    alongside the rest of its timeline. A patient with no FhirResource rows yet (the
+    pre-existing session-based timeline, AC-067) keeps the plain TimelineItem it always
+    used.
+    """
     patient = get_patient_or_404(db, patient_id)
+    has_fhir_resources = (
+        db.scalars(
+            select(FhirResource.id).where(FhirResource.patient_id == patient.id).limit(1)
+        ).first()
+        is not None
+    )
+    if has_fhir_resources:
+        return store_fhir_resource(
+            db,
+            patient.id,
+            "Observation",
+            SOURCE_PATIENT_REPORTED,
+            {"question": question, "answer": answer},
+        )
     item = TimelineItem(
         id=str(uuid4()),
         patient_id=patient.id,
@@ -120,15 +149,55 @@ def record_intake_answer(db: Session, patient_id: str, question: str, answer: st
     return item
 
 
-def get_timeline(db: Session, patient_id: str) -> list[TimelineItem]:
+def _fhir_resource_summary(resource: FhirResource) -> str:
+    """A short display summary for a FHIR resource shown on the timeline."""
+    data = resource.data if isinstance(resource.data, dict) else {}
+    for field in ("code", "medicationCodeableConcept"):
+        value = data.get(field)
+        if isinstance(value, dict) and value.get("text"):
+            return value["text"]
+    content = data.get("content")
+    if isinstance(content, list) and content:
+        attachment = content[0].get("attachment") if isinstance(content[0], dict) else None
+        if isinstance(attachment, dict) and attachment.get("title"):
+            return attachment["title"]
+    return f"{resource.resource_type} record"
+
+
+def get_timeline(db: Session, patient_id: str) -> list[dict]:
+    """The merged, date-ordered timeline: session-based TimelineItem rows alongside
+    canonical FhirResource rows, each tagged with its source origin (AC-013, AC-067).
+    """
     get_patient_or_404(db, patient_id)
-    return list(
-        db.scalars(
-            select(TimelineItem)
-            .where(TimelineItem.patient_id == patient_id)
-            .order_by(TimelineItem.occurred_at)
-        ).all()
-    )
+    entries: list[dict] = []
+    for item in db.scalars(select(TimelineItem).where(TimelineItem.patient_id == patient_id)).all():
+        entries.append(
+            {
+                "date": item.occurred_at,
+                "source": item.source,
+                "summary": item.summary,
+                "question": item.question,
+                "answer": item.answer,
+                "resource_type": None,
+                "resource_id": None,
+            }
+        )
+    for resource in db.scalars(
+        select(FhirResource).where(FhirResource.patient_id == patient_id)
+    ).all():
+        entries.append(
+            {
+                "date": resource.created_at,
+                "source": source_label(resource.source),
+                "summary": _fhir_resource_summary(resource),
+                "question": None,
+                "answer": None,
+                "resource_type": resource.resource_type,
+                "resource_id": resource.id,
+            }
+        )
+    entries.sort(key=lambda entry: entry["date"])
+    return entries
 
 
 _TIER_RANK = {"High": 0, "Medium": 1, "Low": 2}
@@ -258,3 +327,71 @@ def list_fhir_resources(db: Session, patient_id: str) -> list[FhirResource]:
             .order_by(FhirResource.created_at)
         ).all()
     )
+
+
+def list_patients(db: Session) -> list[Patient]:
+    return list(db.scalars(select(Patient)).all())
+
+
+def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
+    """The (resource_type, resource) pairs of a FHIR bundle, or raise invalid_ingest_format().
+
+    Never stores a partial record: every resource type is checked against the supported
+    FHIR R4 set before anything is written to the database (AC-013, TC-002).
+    """
+    try:
+        bundle = json.loads(bundle_text)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise invalid_ingest_format() from None
+    if not isinstance(bundle, dict) or bundle.get("resourceType") != "Bundle":
+        raise invalid_ingest_format()
+    resources: list[tuple[str, dict]] = []
+    for entry in bundle.get("entry", []):
+        if not isinstance(entry, dict):
+            raise invalid_ingest_format()
+        resource = entry.get("resource")
+        resource_type = resource.get("resourceType") if isinstance(resource, dict) else None
+        if resource_type not in SUPPORTED_RESOURCE_TYPES:
+            raise invalid_ingest_format()
+        resources.append((resource_type, resource))
+    return resources
+
+
+def _parse_claim_rows(claims_text: str) -> list[dict]:
+    return list(csv.DictReader(io.StringIO(claims_text)))
+
+
+def ingest_persona(db: Session, persona_id: str, bundle_text: str, claims_text: str) -> IngestJob:
+    """Ingest a persona's FHIR bundle and claims file into the canonical data model
+    (US-005). Processing runs synchronously, so the returned job is already completed.
+    """
+    resources = _parse_bundle_resources(bundle_text)
+    claim_rows = _parse_claim_rows(claims_text)
+
+    patient = Patient(
+        id=str(uuid4()),
+        persona_id=persona_id,
+        history_status="sufficient",
+        created_at=datetime.now(UTC),
+    )
+    db.add(patient)
+    db.flush()
+    for resource_type, resource in resources:
+        store_fhir_resource(db, patient.id, resource_type, SOURCE_RECORD, resource)
+    for row in claim_rows:
+        store_fhir_resource(db, patient.id, "Procedure", SOURCE_INSURANCE_CLAIM, row)
+
+    job = IngestJob(
+        id=str(uuid4()), persona_id=persona_id, status="completed", created_at=datetime.now(UTC)
+    )
+    db.add(job)
+    db.flush()
+    db.commit()
+    return job
+
+
+def get_ingest_job(db: Session, job_id: str) -> IngestJob:
+    job = db.get(IngestJob, job_id)
+    if job is None:
+        raise ingest_job_not_found()
+    return job
