@@ -46,8 +46,9 @@ Copy `.env.example` to `.env` and fill in each value; every placeholder is writt
 - `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` -- the first admin account, created
   at startup if it does not exist yet.
 - `SMOKE_TEST_EMAIL` / `SMOKE_TEST_PASSWORD` -- the demo clinician account used to sign in
-  and exercise the app locally (for example `demo@quorq.ai` with a password of your
-  choosing that meets the app's password rule); also created at startup, never twice.
+  and exercise the app locally. `.env.example` already sets this pair to `demo@quorq.ai`
+  and the documented demo password the setup guide and the platform's checks expect;
+  leave it as it is for a local demo. Also created at startup, never twice.
 - `ANTHROPIC_API_KEY` -- the credential for the LLM calls, set to a placeholder such as
   `<your-api-key>` in `.env.example`; put your own key in your local `.env` only, never in
   a committed file.
