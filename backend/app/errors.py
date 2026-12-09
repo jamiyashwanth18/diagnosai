@@ -15,3 +15,14 @@ def reason_required() -> HTTPException:
     return HTTPException(
         status.HTTP_400_BAD_REQUEST, "A reason is required to record this decision."
     )
+
+
+def fhir_resource_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "No FHIR resource was found with that id.")
+
+
+def unsupported_resource_type() -> HTTPException:
+    return HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "That resource type is not one of the supported FHIR R4 resource types.",
+    )

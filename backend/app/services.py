@@ -10,8 +10,13 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.errors import patient_not_found, reason_required
-from app.models import Decision, Patient, Score, TimelineItem
+from app.errors import (
+    fhir_resource_not_found,
+    patient_not_found,
+    reason_required,
+    unsupported_resource_type,
+)
+from app.models import Decision, FhirResource, Patient, Score, TimelineItem
 
 SERVICES = {
     "redis": "REDIS_URL",
@@ -173,3 +178,83 @@ def record_decision(db: Session, patient_id: str, decision: str, reason: str) ->
 def get_decision(db: Session, patient_id: str) -> Decision | None:
     get_patient_or_404(db, patient_id)
     return db.get(Decision, patient_id)
+
+
+# The canonical FHIR R4 resource types this platform's data model holds (AC-013).
+SUPPORTED_RESOURCE_TYPES = (
+    "Patient",
+    "Encounter",
+    "Condition",
+    "Observation",
+    "MedicationRequest",
+    "Procedure",
+    "DiagnosticReport",
+    "DocumentReference",
+)
+
+# Internal source values a FhirResource is stored with, and the tag it reads back as
+# (AC-014): bundle-derived data is a Record, claims data is an Insurance claim, and an
+# intake answer is You told us.
+SOURCE_RECORD = "record"
+SOURCE_INSURANCE_CLAIM = "insurance_claim"
+SOURCE_PATIENT_REPORTED = "patient_reported"
+
+_SOURCE_LABELS = {
+    SOURCE_RECORD: "Record",
+    SOURCE_INSURANCE_CLAIM: "Insurance claim",
+    SOURCE_PATIENT_REPORTED: "You told us",
+}
+
+
+def source_label(source: str) -> str:
+    """The display tag a stored resource's source origin reads back as (AC-014)."""
+    return _SOURCE_LABELS.get(source, source)
+
+
+def store_fhir_resource(
+    db: Session,
+    patient_id: str,
+    resource_type: str,
+    source: str,
+    data: dict,
+) -> FhirResource:
+    """Persist one canonical FHIR R4 resource, tagged with where it came from.
+
+    Rejects any resource type outside the supported FHIR R4 set so the stored model
+    never drifts from AC-013; never stores a partial record on a rejected type.
+    """
+    get_patient_or_404(db, patient_id)
+    if resource_type not in SUPPORTED_RESOURCE_TYPES:
+        raise unsupported_resource_type()
+    resource = FhirResource(
+        id=str(uuid4()),
+        patient_id=patient_id,
+        resource_type=resource_type,
+        source=source,
+        data=data,
+        created_at=datetime.now(UTC),
+    )
+    db.add(resource)
+    db.flush()
+    db.commit()
+    return resource
+
+
+def get_fhir_resource(db: Session, patient_id: str, resource_id: str) -> FhirResource:
+    """Read back one stored resource, with its source origin intact (AC-014)."""
+    get_patient_or_404(db, patient_id)
+    resource = db.get(FhirResource, resource_id)
+    if resource is None or resource.patient_id != patient_id:
+        raise fhir_resource_not_found()
+    return resource
+
+
+def list_fhir_resources(db: Session, patient_id: str) -> list[FhirResource]:
+    get_patient_or_404(db, patient_id)
+    return list(
+        db.scalars(
+            select(FhirResource)
+            .where(FhirResource.patient_id == patient_id)
+            .order_by(FhirResource.created_at)
+        ).all()
+    )

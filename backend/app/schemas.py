@@ -79,6 +79,17 @@ class DecisionResponse(ApiModel):
     created_at: datetime | None = None
 
 
+class FhirResourceOut(ApiModel):
+    """A stored canonical FHIR R4 resource, with the source tag it was read back with."""
+
+    id: str
+    patient_id: str
+    resource_type: str
+    source: str
+    data: dict
+    created_at: datetime
+
+
 class StubResponse(ApiModel):
     """What a generated route returns until someone implements it.
 

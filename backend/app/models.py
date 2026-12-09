@@ -74,6 +74,26 @@ class Score(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 
+class FhirResource(Base):
+    """A single canonical FHIR R4 resource held for a patient (US-005, NFR-014).
+
+    `resource_type` is always one of the FHIR R4 resource types this platform ingests
+    (AC-013). `source` records where the resource came from so a read-back can tag it
+    as Record, Insurance claim or You told us (AC-014); see `source_label` in
+    app/services.py for the display tag.
+    """
+
+    __tablename__ = "fhir_resources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    # "record" (clinical bundle), "insurance_claim" or "patient_reported" (intake answer).
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
 class Decision(Base):
     """The latest clinician decision for a patient; a new submission replaces this row."""
 
