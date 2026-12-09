@@ -2,6 +2,780 @@
 openapi: 3.1.0
 info:
   title: DiagnosAI
-  version: architecture-v0
+  version: architecture-v1
   description: Designed API from the approved architecture (not extracted from code).
-paths: {}
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate a clinician; returns an opaque session token in the body.
+        Wrong credentials return a generic error that doe
+      description: Authenticate a clinician; returns an opaque session token in the
+        body. Wrong credentials return a generic error that does not reveal account
+        existence.
+      operationId: post_auth_login
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{email, password}'
+      responses:
+        '200':
+          description: '{token, clinician: {id, email}}'
+  /auth/logout:
+    post:
+      summary: Revoke the current session server-side.
+      description: Revoke the current session server-side.
+      operationId: post_auth_logout
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: none (Bearer token)
+      responses:
+        '200':
+          description: '204'
+      security:
+      - bearerAuth: []
+  /cohort/metrics:
+    get:
+      summary: Return lead-time and flag-traceability metrics computed over the scored
+        labeled cohort.
+      description: Return lead-time and flag-traceability metrics computed over the
+        scored labeled cohort.
+      operationId: get_cohort_metrics
+      parameters: []
+      responses:
+        '200':
+          description: '{lead_time_metrics, traceability_metrics}'
+      security:
+      - bearerAuth: []
+  /ingest:
+    post:
+      summary: Upload and ingest a supplied FHIR R4 bundle and claims file for a persona;
+        validates format and enqueues the pipeline. I
+      description: Upload and ingest a supplied FHIR R4 bundle and claims file for
+        a persona; validates format and enqueues the pipeline. Invalid format rejected
+        with no partial record.
+      operationId: post_ingest
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart: bundle file, claims file, is_cohort flag'
+      responses:
+        '200':
+          description: 202 {job_id, persona_id}
+      security:
+      - bearerAuth: []
+  /ingest/{job_id}:
+    get:
+      summary: Poll pipeline job status and current step for progress display.
+      description: Poll pipeline job status and current step for progress display.
+      operationId: get_ingest_job_id
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{status, current_step, error}'
+      security:
+      - bearerAuth: []
+  /invite/{token}/personas:
+    get:
+      summary: Validate an invite link and list available synthetic personas; invalid/missing
+        link returns an invalid-link error.
+      description: Validate an invite link and list available synthetic personas;
+        invalid/missing link returns an invalid-link error.
+      operationId: get_invite_token_personas
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{personas: [{id, persona_identifier}]}'
+      security:
+      - bearerAuth: []
+  /patients:
+    get:
+      summary: List ingested patients with persona identifier and label for management/worklist.
+      description: List ingested patients with persona identifier and label for management/worklist.
+      operationId: get_patients
+      parameters: []
+      responses:
+        '200':
+          description: '{items: [...], page, total}'
+      security:
+      - bearerAuth: []
+  /patients/{id}:
+    delete:
+      summary: Remove a patient and all associated records so they no longer appear
+        in worklist or timeline.
+      description: Remove a patient and all associated records so they no longer appear
+        in worklist or timeline.
+      operationId: delete_patients_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '204'
+      security:
+      - bearerAuth: []
+  /patients/{id}/case-summary:
+    get:
+      summary: 'One-page case summary: tier, top evidence linked to source, evidence
+        for/against, conflicting labels, ASAS/SPARTAN crite'
+      description: 'One-page case summary: tier, top evidence linked to source, evidence
+        for/against, conflicting labels, ASAS/SPARTAN criteria met/missing, suggested
+        workup with reasons.'
+      operationId: get_patients_id_case_summary
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{tier, top_evidence, evidence_for, evidence_against, criteria,
+            workup}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/decision:
+    get:
+      summary: Return the previously recorded decision and reason when reopening a
+        case.
+      description: Return the previously recorded decision and reason when reopening
+        a case.
+      operationId: get_patients_id_decision
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{decision, reason, created_at}'
+      security:
+      - bearerAuth: []
+    post:
+      summary: Record a clinician decision (agree/disagree/need more info) with a
+        reason, stored to tune the engine.
+      description: Record a clinician decision (agree/disagree/need more info) with
+        a reason, stored to tune the engine.
+      operationId: post_patients_id_decision
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{decision, reason}'
+      responses:
+        '200':
+          description: '{saved: true}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/intake:
+    post:
+      summary: Submit the one-question-per-screen intake answers; stored as patient-reported
+        data tagged You told us and added to the t
+      description: Submit the one-question-per-screen intake answers; stored as patient-reported
+        data tagged You told us and added to the timeline. No risk score returned.
+      operationId: post_patients_id_intake
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{answers: [{question_key, answer}]}'
+      responses:
+        '200':
+          description: '{saved: true}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/odyssey-replay:
+    get:
+      summary: Return side-by-side 'what happened' vs 'with the copilot' with lead
+        time gained and cross-provider facts nobody connecte
+      description: Return side-by-side 'what happened' vs 'with the copilot' with
+        lead time gained and cross-provider facts nobody connected.
+      operationId: get_patients_id_odyssey_replay
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{what_happened, with_copilot, lead_time, connected_facts}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/resources/{resource_id}:
+    get:
+      summary: Return the underlying source record detail an evidence/timeline item
+        was derived from.
+      description: Return the underlying source record detail an evidence/timeline
+        item was derived from.
+      operationId: get_patients_id_resources_resource_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{resource_type, resource_json, source_origin}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/score:
+    post:
+      summary: Trigger (re)scoring for a persona via the pipeline.
+      description: Trigger (re)scoring for a persona via the pipeline.
+      operationId: post_patients_id_score
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: path id
+      responses:
+        '200':
+          description: 202 {job_id}
+      security:
+      - bearerAuth: []
+  /patients/{id}/share:
+    post:
+      summary: Create a shareable link and QR payload for the persona's case.
+      description: Create a shareable link and QR payload for the persona's case.
+      operationId: post_patients_id_share
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: path id
+      responses:
+        '200':
+          description: '{share_url, qr_payload}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/timeline:
+    get:
+      summary: Return the merged date-ordered timeline with per-item source tag and
+        visible gaps.
+      description: Return the merged date-ordered timeline with per-item source tag
+        and visible gaps.
+      operationId: get_patients_id_timeline
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{items: [{date, source_origin, summary, resource_id}], gaps:
+            [...]}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/visit-prep:
+    get:
+      summary: Return the plain-language visit-prep sheet (timeline in plain language,
+        patterns, questions, post-workup update). Contai
+      description: Return the plain-language visit-prep sheet (timeline in plain language,
+        patterns, questions, post-workup update). Contains no risk score or named
+        disease.
+      operationId: get_patients_id_visit_prep
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{plain_timeline, patterns, questions, ruled_out_note}'
+      security:
+      - bearerAuth: []
+  /patients/{id}/workup-outcome:
+    post:
+      summary: Record a negative workup outcome (HLA-B27, CRP, MRI); lowers the tier
+        and updates the non-alarming visit-prep message.
+      description: Record a negative workup outcome (HLA-B27, CRP, MRI); lowers the
+        tier and updates the non-alarming visit-prep message.
+      operationId: post_patients_id_workup_outcome
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{result, details}'
+      responses:
+        '200':
+          description: '{tier_lowered: true}'
+      security:
+      - bearerAuth: []
+  /shared/{token}:
+    get:
+      summary: Resolve a share token to the persona's case summary for an authenticated
+        clinician.
+      description: Resolve a share token to the persona's case summary for an authenticated
+        clinician.
+      operationId: get_shared_token
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{persona_id, case_summary}'
+      security:
+      - bearerAuth: []
+  /worklist:
+    get:
+      summary: Risk-sorted, paginated worklist with High first and Insufficient history
+        as its own state, each row with a one-line reas
+      description: Risk-sorted, paginated worklist with High first and Insufficient
+        history as its own state, each row with a one-line reason and reachable history.
+      operationId: get_worklist
+      parameters: []
+      responses:
+        '200':
+          description: '{items: [{persona_id, tier, one_line_reason, history_reachable}],
+            page, total}'
+      security:
+      - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    clinician:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        password_hash:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - email
+      - password_hash
+      - is_active
+      - created_at
+    session:
+      type: object
+      properties:
+        token:
+          type: string
+        clinician_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        last_active_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+      required:
+      - token
+      - clinician_id
+      - created_at
+      - last_active_at
+      - expires_at
+      - revoked
+    invite_link:
+      type: object
+      properties:
+        token:
+          type: string
+        is_valid:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - token
+      - is_valid
+      - created_at
+    persona:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_identifier:
+          type: string
+        label:
+          type: string
+        is_cohort_member:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_identifier
+      - is_cohort_member
+      - created_at
+    fhir_resource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+        resource_json:
+          type: string
+        source_origin:
+          type: string
+        effective_date:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - resource_type
+      - resource_json
+      - source_origin
+      - created_at
+    intake_response:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        question_key:
+          type: string
+        answer_json:
+          type: string
+        source_origin:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - question_key
+      - answer_json
+      - source_origin
+      - created_at
+    extracted_signal:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        source_resource_id:
+          type: string
+          format: uuid
+        signal_type:
+          type: string
+        value_json:
+          type: string
+        source_text_snippet:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - source_resource_id
+      - signal_type
+      - value_json
+      - source_text_snippet
+      - created_at
+    score_result:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        tier:
+          type: string
+        model_score:
+          type: number
+        history_reachable:
+          type: string
+        one_line_reason:
+          type: string
+        lowered_by_workup:
+          type: boolean
+        condition_pack_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - tier
+      - history_reachable
+      - one_line_reason
+      - lowered_by_workup
+      - condition_pack_id
+      - created_at
+    evidence_item:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        score_result_id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+        description:
+          type: string
+        source_resource_id:
+          type: string
+          format: uuid
+        conflicting_label:
+          type: string
+        is_top_evidence:
+          type: boolean
+      required:
+      - id
+      - score_result_id
+      - direction
+      - description
+      - is_top_evidence
+    criteria_result:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        score_result_id:
+          type: string
+          format: uuid
+        criterion_name:
+          type: string
+        met:
+          type: boolean
+        detail:
+          type: string
+      required:
+      - id
+      - score_result_id
+      - criterion_name
+      - met
+    suggested_workup:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        score_result_id:
+          type: string
+          format: uuid
+        item:
+          type: string
+        reason:
+          type: string
+      required:
+      - id
+      - score_result_id
+      - item
+      - reason
+    workup_outcome:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        clinician_id:
+          type: string
+          format: uuid
+        result:
+          type: string
+        details_json:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - clinician_id
+      - result
+      - created_at
+    decision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        clinician_id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - clinician_id
+      - decision
+      - reason
+      - created_at
+    share_link:
+      type: object
+      properties:
+        token:
+          type: string
+        persona_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - token
+      - persona_id
+      - created_at
+    condition_pack:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        version:
+          type: string
+        config_json:
+          type: string
+        is_active:
+          type: boolean
+      required:
+      - id
+      - name
+      - version
+      - config_json
+      - is_active
+    pipeline_job:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        persona_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        current_step:
+          type: string
+        error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - persona_id
+      - status
+      - created_at
