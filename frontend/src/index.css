@@ -1,19 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #2563eb;
-  --brand-accent: #7c3aed;
-  --brand-neutral: #64748b;
-  --brand-radius: 0.5rem;
-  --brand-font-heading: system-ui, sans-serif;
-  --brand-font-body: system-ui, sans-serif;
+  --brand-primary: #12201c;
+  --brand-accent: #9fb57f;
+  --brand-neutral: #79857a;
+  --brand-radius: 0px;
+  --brand-font-heading: "Copperplate", "Trajan Pro", "Optima", Georgia, serif;
+  --brand-font-body: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --brand-surface: #ffffff;
   --brand-border: #e2e8f0;
   --brand-fg: #0f172a;
   --brand-fg-muted: #64748b;
   --brand-hover: #f1f5f9;
-  --brand-background: #ffffff;
-  --brand-bg: #ffffff;
+  --brand-background: #eef1e6;
+  --brand-bg: #eef1e6;
 }
 
 body {
