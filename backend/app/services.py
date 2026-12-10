@@ -10,7 +10,7 @@ import os
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.errors import (
@@ -341,7 +341,25 @@ def list_fhir_resources(db: Session, patient_id: str) -> list[FhirResource]:
 
 
 def list_patients(db: Session) -> list[Patient]:
-    return list(db.scalars(select(Patient)).all())
+    """Patients ingested through the pipeline (AC-015): every ingested patient carries the
+    persona identifier it was uploaded under, so a patient seeded outside ingestion (a
+    persona-select demo patient, or a stub scoring fixture) never appears here.
+    """
+    return list(db.scalars(select(Patient).where(Patient.persona_id.is_not(None))).all())
+
+
+def delete_patient(db: Session, patient_id: str) -> None:
+    """Remove a patient and every record associated with them (AC-017), so they no
+    longer appear in the patient list, the worklist, or their own timeline.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    db.execute(delete(FhirResource).where(FhirResource.patient_id == patient.id))
+    db.execute(delete(TimelineItem).where(TimelineItem.patient_id == patient.id))
+    db.execute(delete(Score).where(Score.patient_id == patient.id))
+    db.execute(delete(Decision).where(Decision.patient_id == patient.id))
+    db.delete(patient)
+    db.flush()
+    db.commit()
 
 
 def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
@@ -376,10 +394,12 @@ _CLAIM_ID_PERSONA_SEPARATOR = "-claim-"
 
 # Where a cohort bundle's Patient resource carries its persona identifier (the same
 # identifier-system convention a single-persona bundle already tags its patient with,
-# urn:persona) and its supplied metrics label, carried as a FHIR extension (AC-011).
+# urn:persona) and its supplied label, carried as a FHIR extension: a metrics label
+# ("positive"/"negative", AC-011) or a descriptive persona label shown in patient
+# management (AC-015). Either way it is free text supplied with the bundle, not a fixed
+# set this pipeline enforces.
 _PERSONA_IDENTIFIER_SYSTEM = "urn:persona"
 _COHORT_LABEL_URL_FRAGMENT = "cohort-label"
-_COHORT_LABELS = ("positive", "negative")
 
 
 def _parse_claim_rows(claims_text: str, required_columns: set[str]) -> list[dict]:
@@ -439,8 +459,6 @@ def _parse_cohort_bundle(bundle_text: str) -> list[dict]:
         if not persona_id:
             raise invalid_ingest_format()
         label = _extension_value(resource, _COHORT_LABEL_URL_FRAGMENT)
-        if label is not None and label not in _COHORT_LABELS:
-            raise invalid_ingest_format()
         ref = f"Patient/{resource.get('id')}"
         patients[ref] = {"persona_id": persona_id, "label": label, "resources": []}
         order.append(ref)

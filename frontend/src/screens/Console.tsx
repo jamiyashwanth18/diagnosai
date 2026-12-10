@@ -21,115 +21,10 @@ const TABS = [
   { key: "demo", label: "Demo" },
 ];
 
-const TYPES = [
-  "Patient",
-  "Encounter",
-  "Condition",
-  "Observation",
-  "MedicationRequest",
-  "Procedure",
-  "DiagnosticReport",
-  "DocumentReference",
-];
-
-const PERSONAS = [
-  {
-    id: "hero-01",
-    identifier: "hero-01",
-    patient: "Marcus Bell",
-    label: "axSpA confirmed 2024",
-    set: "Hero journey",
-    loaded: "8 Dec 2026",
-    cohort: false,
-    byType: [1, 22, 9, 63, 14, 6, 11, 22],
-    origins: { record: 96, claim: 44, told: 8 },
-  },
-  {
-    id: "hero-02",
-    identifier: "hero-02",
-    patient: "Priya Raghunathan",
-    label: "axSpA, carried a fibromyalgia label",
-    set: "Hero journey",
-    loaded: "8 Dec 2026",
-    cohort: false,
-    byType: [1, 19, 11, 54, 17, 4, 9, 16],
-    origins: { record: 84, claim: 41, told: 6 },
-  },
-  {
-    id: "hero-03",
-    identifier: "hero-03",
-    patient: "Dana Whitfield",
-    label: "Osteitis condensans ilii look-alike",
-    set: "Hero journey",
-    loaded: "8 Dec 2026",
-    cohort: false,
-    byType: [1, 14, 6, 41, 8, 5, 12, 10],
-    origins: { record: 62, claim: 33, told: 2 },
-  },
-  {
-    id: "hero-04",
-    identifier: "hero-04",
-    patient: "Tomas Herrera",
-    label: "Uveitis side door",
-    set: "Hero journey",
-    loaded: "9 Dec 2026",
-    cohort: false,
-    byType: [1, 17, 8, 46, 12, 7, 10, 11],
-    origins: { record: 70, claim: 36, told: 6 },
-  },
-  {
-    id: "hero-05",
-    identifier: "hero-05",
-    patient: "Grace Okoye",
-    label: "Sparse reachable history",
-    set: "Hero journey",
-    loaded: "9 Dec 2026",
-    cohort: false,
-    byType: [1, 3, 1, 7, 2, 0, 3, 2],
-    origins: { record: 12, claim: 7, told: 0 },
-  },
-  {
-    id: "hero-06",
-    identifier: "hero-06",
-    patient: "Will Tanaka",
-    label: "Fibromyalgia look-alike",
-    set: "Hero journey",
-    loaded: "9 Dec 2026",
-    cohort: false,
-    byType: [1, 16, 7, 44, 18, 3, 8, 7],
-    origins: { record: 66, claim: 32, told: 6 },
-  },
-  {
-    id: "hero-07",
-    identifier: "hero-07",
-    patient: "Rosa Lindqvist",
-    label: "Workup negative, flag lowered",
-    set: "Hero journey",
-    loaded: "10 Dec 2026",
-    cohort: false,
-    byType: [1, 18, 9, 52, 13, 8, 14, 11],
-    origins: { record: 80, claim: 40, told: 6 },
-  },
-  {
-    id: "cohort-0412",
-    identifier: "cohort-0412",
-    patient: "Cohort patient 0412",
-    label: "Labelled positive",
-    set: "Metrics cohort",
-    loaded: "10 Dec 2026",
-    cohort: true,
-    byType: [1, 12, 6, 38, 10, 4, 9, 8],
-    origins: { record: 58, claim: 30, told: 0 },
-  },
-];
-
+// AC-015: the patient list shows persona identifier and label where present.
 const COLUMNS = [
   { key: "identifier", label: "Persona" },
-  { key: "patient", label: "Patient" },
   { key: "label", label: "Label" },
-  { key: "set", label: "Set" },
-  { key: "resources", label: "Resources" },
-  { key: "loaded", label: "Loaded" },
 ];
 
 const REPLAY = {
@@ -274,9 +169,14 @@ const Tag = ({ children }) => (
 export default function Screen() {
   const navigate = useNavigate();
   const [tab, setTab] = React.useState("ingest");
-  const [people, setPeople] = React.useState(PERSONAS);
-  const [selected, setSelected] = React.useState(null);
+  const [patients, setPatients] = React.useState([]);
+  const [patientsState, setPatientsState] = React.useState("loading");
+  const [selectedId, setSelectedId] = React.useState(null);
+  const [resources, setResources] = React.useState([]);
+  const [resourcesState, setResourcesState] = React.useState("ready");
   const [confirming, setConfirming] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [job, setJob] = React.useState(null);
   const [bundleFile, setBundleFile] = React.useState(null);
@@ -322,18 +222,61 @@ export default function Screen() {
   }, [metricsState]);
 
   React.useEffect(() => {
-    if (!selected) return;
+    if (!selectedId) return;
     const onKey = (e) => {
       if (e.key === "Escape") {
-        setSelected(null);
+        setSelectedId(null);
         setConfirming(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected]);
+  }, [selectedId]);
 
-  const rows = people.map((p) => ({ ...p, resources: p.byType.reduce((a, b) => a + b, 0) }));
+  // AC-015: list the ingested patients with persona identifier and label where present.
+  React.useEffect(() => {
+    if (tab !== "patients") return undefined;
+    let cancelled = false;
+    setPatientsState("loading");
+    (async () => {
+      const { data, error } = await api.GET("/patients");
+      if (cancelled) return;
+      if (error || !data) {
+        setPatientsState("error");
+        return;
+      }
+      setPatients(data.patients);
+      setPatientsState("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
+
+  // AC-016: open a patient to see their stored resources and source tags.
+  React.useEffect(() => {
+    if (!selectedId) return undefined;
+    let cancelled = false;
+    setResourcesState("loading");
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/timeline", {
+        params: { path: { patient_id: selectedId } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setResourcesState("error");
+        return;
+      }
+      setResources(data.timeline.filter((item) => item.resourceType));
+      setResourcesState("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId]);
+
+  const selected = patients.find((p) => p.id === selectedId) || null;
+  const rows = patients.map((p) => ({ id: p.id, identifier: p.personaId || p.id, label: p.label }));
   const primaryBtn = {
     backgroundColor: brand.primaryColor,
     color: brand.accentColor,
@@ -375,17 +318,25 @@ export default function Screen() {
     setJob({ id: data.job_id, status: "running", step: null });
   };
 
-  const removePerson = (p) => {
-    setPeople(people.filter((x) => x.id !== p.id));
+  // AC-017: remove a patient and their records so they no longer appear in the worklist
+  // or the timeline.
+  const removePatient = async (p) => {
+    setDeleting(true);
+    setDeleteError("");
+    const { error } = await api.DELETE("/patients/{patient_id}", {
+      params: { path: { patient_id: p.id } },
+    });
+    setDeleting(false);
+    if (error) {
+      setDeleteError("The patient could not be removed. Try again.");
+      return;
+    }
+    setPatients(patients.filter((x) => x.id !== p.id));
     setNotice(
-      p.identifier +
-        " " +
-        p.patient +
-        " removed. " +
-        p.byType.reduce((a, b) => a + b, 0) +
-        " records deleted from the worklist and the timeline.",
+      (p.personaId || p.id) +
+        " removed. The patient and their records no longer appear in the worklist or the timeline.",
     );
-    setSelected(null);
+    setSelectedId(null);
     setConfirming(false);
   };
 
@@ -414,7 +365,7 @@ export default function Screen() {
           <Rule />
         </div>
         <p className="mt-3 text-sm" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {people.length} patients loaded ·{" "}
+          {patients.length} patients loaded ·{" "}
           {activePack ? activePack.name + " " + activePack.version : "No pack loaded"} active ·
           Report extraction {credential ? "ready" : "paused, no credential"}
         </p>
@@ -592,16 +543,25 @@ export default function Screen() {
               </p>
             </Frame>
           )}
+          {deleteError && (
+            <Frame className="dc-in mb-5 p-4">
+              <p className="flex items-center gap-2 text-sm">
+                <AlertCircle size={16} aria-hidden="true" />
+                {deleteError}
+              </p>
+            </Frame>
+          )}
           <DataTable
             columns={COLUMNS}
             rows={rows}
-            searchKeys={["identifier", "patient", "label"]}
-            filterKey="set"
+            searchKeys={["identifier", "label"]}
             pageSize={6}
+            state={patientsState}
             emptyText="No patients are loaded. Run an ingest on the Ingest tab to put a persona back."
             onRowClick={(r) => {
-              setSelected(r);
+              setSelectedId(r.id);
               setConfirming(false);
+              setDeleteError("");
             }}
           />
 
@@ -611,18 +571,20 @@ export default function Screen() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <Head as="h3" className="text-base font-semibold">
-                      {selected.identifier} · {selected.patient}
+                      {selected.personaId || selected.id}
                     </Head>
-                    <p className="mt-1 text-sm" style={{ color: brand.neutralColor }}>
-                      {selected.label} · loaded {selected.loaded} · {selected.set}
-                    </p>
+                    {selected.label && (
+                      <p className="mt-1 text-sm" style={{ color: brand.neutralColor }}>
+                        {selected.label}
+                      </p>
+                    )}
                   </div>
                   <Button
                     aria-label="Close patient detail"
                     className="min-h-[44px] min-w-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={ghostBtn}
                     onClick={() => {
-                      setSelected(null);
+                      setSelectedId(null);
                       setConfirming(false);
                     }}
                   >
@@ -632,78 +594,54 @@ export default function Screen() {
                 <div className="my-4">
                   <Rule />
                 </div>
-                <div className="grid gap-6 md:grid-cols-5">
-                  <div className="md:col-span-3">
-                    <Table style={{ fontVariantNumeric: "tabular-nums" }}>
-                      <THead>
-                        <TR>
-                          <TH>FHIR R4 resource type</TH>
-                          <TH className="text-right">Stored</TH>
+                {resourcesState === "loading" && (
+                  <p className="text-sm">Loading stored resources...</p>
+                )}
+                {resourcesState === "error" && (
+                  <p className="text-sm">The stored resources did not load.</p>
+                )}
+                {resourcesState === "ready" && resources.length === 0 && (
+                  <p className="text-sm" style={{ color: brand.neutralColor }}>
+                    No stored resources yet for this patient.
+                  </p>
+                )}
+                {resourcesState === "ready" && resources.length > 0 && (
+                  <Table style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <THead>
+                      <TR>
+                        <TH>FHIR R4 resource type</TH>
+                        <TH>Source tag</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {resources.map((r) => (
+                        <TR key={r.resourceId}>
+                          <TD>{r.resourceType}</TD>
+                          <TD>
+                            <Tag>{r.source}</Tag>
+                          </TD>
                         </TR>
-                      </THead>
-                      <TBody>
-                        {TYPES.map((t, i) => (
-                          <TR key={t}>
-                            <TD>{t}</TD>
-                            <TD className="text-right">{selected.byType[i]}</TD>
-                          </TR>
-                        ))}
-                      </TBody>
-                    </Table>
-                  </div>
-                  <div className="md:col-span-2 text-sm">
-                    <p className="font-semibold">Source tags kept on every record</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Tag>Record {selected.origins.record}</Tag>
-                      <Tag>Insurance claim {selected.origins.claim}</Tag>
-                      <Tag>You told us {selected.origins.told}</Tag>
-                    </div>
-                    <p className="mt-3 leading-relaxed" style={{ color: brand.neutralColor }}>
-                      {selected.origins.told === 0
-                        ? "No intake answers yet, so nothing is tagged You told us."
-                        : "Intake answers are stored as patient-reported data and sit in the same timeline."}
-                    </p>
-                    <div className="mt-5 flex flex-wrap gap-3">
-                      <Button
-                        className={focus}
-                        style={ghostBtn}
-                        onClick={() => navigate("health-story")}
-                      >
-                        Open timeline
-                      </Button>
-                      <Button
-                        className={focus}
-                        style={ghostBtn}
-                        onClick={() => navigate("case-summary")}
-                      >
-                        Open case summary
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+                      ))}
+                    </TBody>
+                  </Table>
+                )}
                 <div className="my-4">
                   <Rule />
                 </div>
-                {selected.cohort ? (
-                  <p className="text-sm leading-relaxed" style={{ color: brand.neutralColor }}>
-                    Metrics cohort patients cannot be removed here, because the lead-time numbers
-                    are computed over the whole labelled set. The cohort owner, Elena Vasquez, can
-                    release this patient from cohort settings.
-                  </p>
-                ) : confirming ? (
+                {confirming ? (
                   <div className="dc-in">
                     <p className="text-sm">
-                      Remove {selected.identifier} and all{" "}
-                      {selected.byType.reduce((a, b) => a + b, 0)} of its records? It leaves the
+                      Remove {selected.personaId || selected.id} and all its records? It leaves the
                       worklist and the timeline straight away.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-3">
                       <Button
                         className={focus}
                         style={primaryBtn}
-                        onClick={() => removePerson(selected)}
+                        disabled={deleting}
+                        onClick={() => removePatient(selected)}
                       >
-                        Remove patient and records
+                        {deleting ? "Removing..." : "Remove patient and records"}
                       </Button>
                       <Button
                         className={focus}

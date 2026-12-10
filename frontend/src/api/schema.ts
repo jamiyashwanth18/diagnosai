@@ -160,6 +160,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Patient Endpoint */
+        delete: operations["delete_patient_endpoint_patients__patient_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/patients/{patient_id}/decision": {
         parameters: {
             query?: never;
@@ -441,6 +458,28 @@ export interface components {
             triggered: boolean;
             /** Tier */
             tier: string;
+        };
+        /**
+         * StubResponse
+         * @description What a generated route returns until someone implements it.
+         *
+         *     A stub that returns a typed body rather than raising keeps the service
+         *     startable and its OpenAPI document complete, so the frontend can be built
+         *     against the agreed shape while the handlers are still being written.
+         */
+        StubResponse: {
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Status
+             * @default not_implemented
+             */
+            status: string;
+            /**
+             * Detail
+             * @default Scaffolded from the approved API spec; no behaviour yet.
+             */
+            detail: string;
         };
         /** TimelineItemOut */
         TimelineItemOut: {
@@ -757,6 +796,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FhirResourceOut"];
                 };
+            };
+            /** @description No patient or FHIR resource was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_patient_endpoint_patients__patient_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StubResponse"];
+                };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

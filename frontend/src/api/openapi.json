@@ -367,6 +367,59 @@
               }
             }
           },
+          "404": {
+            "description": "No patient or FHIR resource was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}": {
+      "delete": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Delete Patient Endpoint",
+        "operationId": "delete_patient_endpoint_patients__patient_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StubResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1149,6 +1202,30 @@
           "tier"
         ],
         "title": "ScoreTriggerResponse"
+      },
+      "StubResponse": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "not_implemented"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": "Scaffolded from the approved API spec; no behaviour yet."
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint"
+        ],
+        "title": "StubResponse",
+        "description": "What a generated route returns until someone implements it.\n\nA stub that returns a typed body rather than raising keeps the service\nstartable and its OpenAPI document complete, so the frontend can be built\nagainst the agreed shape while the handlers are still being written."
       },
       "TimelineItemOut": {
         "properties": {

@@ -23,9 +23,11 @@ from app.schemas import (
     IntakeAnswerRequest,
     IntakeAnswerResponse,
     ScoreTriggerResponse,
+    StubResponse,
     WorkupItemOut,
 )
 from app.services import (
+    delete_patient,
     get_case_summary,
     get_decision,
     get_fhir_resource,
@@ -125,7 +127,10 @@ def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Timeli
     )
 
 
-@router.get("/{patient_id}/resources/{resource_id}")
+@router.get(
+    "/{patient_id}/resources/{resource_id}",
+    responses={404: {"description": "No patient or FHIR resource was found with that id."}},
+)
 def get_resource(
     patient_id: str, resource_id: str, db: Annotated[Session, Depends(get_db)]
 ) -> FhirResourceOut:
@@ -137,6 +142,21 @@ def get_resource(
         source=source_label(resource.source),
         data=resource.data,
         created_at=resource.created_at,
+    )
+
+
+@router.delete(
+    "/{patient_id}",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def delete_patient_endpoint(
+    patient_id: str, db: Annotated[Session, Depends(get_db)]
+) -> StubResponse:
+    delete_patient(db, patient_id)
+    return StubResponse(
+        endpoint="DELETE /patients/{patient_id}",
+        status="deleted",
+        detail="The patient and their associated records were removed.",
     )
 
 
