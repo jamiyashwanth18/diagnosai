@@ -177,7 +177,13 @@ def test_tc055_view_stored_resources_and_source_tags_for_a_patient(
 
     intake_response = auth_client.post(
         f"/patients/{patient_id}/intake",
-        json={"question": "Have you had symptoms since 2022?", "answer": "Yes, since 2022"},
+        json={
+            "stiffness": "Yes, worse after rest",
+            "nightPain": "Wakes me at night",
+            "nsaidResponse": "Improves with NSAIDs",
+            "familyHistory": "Father diagnosed with ankylosing spondylitis",
+            "bodyMap": "Lower back and hips marked",
+        },
     )
     assert intake_response.status_code == 200, intake_response.text
     assert intake_response.json()["saved"] is True

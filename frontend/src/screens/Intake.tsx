@@ -1,11 +1,13 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 
 import React from "react";
+import { useLocation } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 
 const { Button, Badge } = UI;
 
@@ -96,25 +98,47 @@ const COL = { 1: "col-start-1", 2: "col-start-2", 3: "col-start-3" };
 
 export default function Screen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // The patient id travels with the navigation from the persona pick (PersonaSelect,
+  // AC-008), the same way it reaches the health story screen; the demo patient is the
+  // fallback when the screen is opened directly, as from the side menu.
+  const patientId = location.state?.patientId || "patient-1";
   const [step, setStep] = React.useState(0);
   const [answers, setAnswers] = React.useState({});
   const [error, setError] = React.useState("");
   const [status, setStatus] = React.useState("idle"); // idle | saving | error | done
-  const attempts = React.useRef(0);
   const headingRef = React.useRef(null);
 
   React.useEffect(() => {
     if (headingRef.current) headingRef.current.focus();
   }, [step, status]);
 
+  // AC-026: the completed intake is submitted in one call, stored as patient-reported
+  // data tagged "You told us" and added to the timeline.
   React.useEffect(() => {
     if (status !== "saving") return undefined;
-    const t = setTimeout(() => {
-      attempts.current += 1;
-      setStatus(attempts.current === 1 ? "error" : "done");
-    }, 950);
-    return () => clearTimeout(t);
-  }, [status]);
+    let cancelled = false;
+    api
+      .POST("/patients/{patient_id}/intake", {
+        params: { path: { patient_id: patientId } },
+        body: {
+          stiffness: answers.morning_stiffness,
+          nightPain: answers.night_pain,
+          nsaidResponse: answers.nsaid_response,
+          familyHistory: Array.isArray(answers.family_history)
+            ? answers.family_history.join(", ")
+            : answers.family_history,
+          bodyMap: Array.isArray(answers.body_map) ? answers.body_map.join(", ") : answers.body_map,
+        },
+      })
+      .then(({ error: submitError }) => {
+        if (cancelled) return;
+        setStatus(submitError ? "error" : "done");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, patientId, answers]);
 
   const hairline = brand.primaryColor + "26";
   const muted = { color: brand.primaryColor, opacity: 0.74 };

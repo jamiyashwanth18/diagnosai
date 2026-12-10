@@ -8,7 +8,7 @@ only translate HTTP in and out of it (AC-067).
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Body, Depends
 from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
@@ -20,21 +20,25 @@ from app.schemas import (
     DecisionResponse,
     EvidenceItemOut,
     FhirResourceOut,
-    IntakeAnswerRequest,
-    IntakeAnswerResponse,
+    IntakeSubmitRequest,
+    IntakeSubmitResponse,
     ScoreTriggerResponse,
     StubResponse,
+    TimelineGapOut,
     WorkupItemOut,
 )
 from app.services import (
+    compute_timeline_gaps,
     delete_patient,
     get_case_summary,
     get_decision,
     get_fhir_resource,
     get_timeline,
+    get_visit_prep,
     list_patients,
     record_decision,
-    record_intake_answer,
+    record_intake_submission,
+    record_workup_outcome,
     source_label,
     trigger_score,
 )
@@ -58,6 +62,9 @@ class TimelineItemOut(ApiModel):
 
 class TimelineResponse(ApiModel):
     timeline: list[TimelineItemOut]
+    # The visibly indicated gaps or missing stretches in reachable history (AC-020);
+    # empty for a patient whose timeline has no such gap.
+    gaps: list[TimelineGapOut] = []
 
 
 class PatientOut(ApiModel):
@@ -70,6 +77,27 @@ class PatientOut(ApiModel):
 
 class PatientsResponse(ApiModel):
     patients: list[PatientOut]
+
+
+# The visit-prep sheet: plain-language only, never the scoring engine's own tier,
+# score or named likely disease (AC-027, NFR-009).
+class VisitPrepTimelineItemOut(ApiModel):
+    date: datetime
+    description: str
+
+
+class VisitPrepResponse(ApiModel):
+    timeline: list[VisitPrepTimelineItemOut]
+    patterns: list[str]
+    questions: list[str]
+    # The reassuring, plain-language update shown once a negative workup outcome has
+    # lowered the patient's tier internally; never a risk score, tier or disease name
+    # (AC-027, AC-032). Optional because not every patient has had a workup outcome.
+    post_workup_update: str | None = None
+
+
+class WorkupOutcomeResponse(ApiModel):
+    tier_lowered: bool = True
 
 
 @router.get("")
@@ -100,12 +128,23 @@ def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Ca
     )
 
 
-@router.post("/{patient_id}/intake")
+@router.post(
+    "/{patient_id}/intake",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def submit_intake_answer(
-    patient_id: str, body: IntakeAnswerRequest, db: Annotated[Session, Depends(get_db)]
-) -> IntakeAnswerResponse:
-    record_intake_answer(db, patient_id, body.question, body.answer)
-    return IntakeAnswerResponse()
+    patient_id: str, body: IntakeSubmitRequest, db: Annotated[Session, Depends(get_db)]
+) -> IntakeSubmitResponse:
+    record_intake_submission(
+        db,
+        patient_id,
+        stiffness=body.stiffness,
+        night_pain=body.night_pain,
+        nsaid_response=body.nsaid_response,
+        family_history=body.family_history,
+        body_map=body.body_map,
+    )
+    return IntakeSubmitResponse()
 
 
 @router.get("/{patient_id}/timeline", response_model_exclude_none=True)
@@ -123,8 +162,39 @@ def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Timeli
                 resource_id=entry["resource_id"],
             )
             for entry in items
-        ]
+        ],
+        gaps=[TimelineGapOut(**gap) for gap in compute_timeline_gaps(items)],
     )
+
+
+@router.get(
+    "/{patient_id}/visit-prep",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def visit_prep(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> VisitPrepResponse:
+    content = get_visit_prep(db, patient_id)
+    return VisitPrepResponse(
+        timeline=[VisitPrepTimelineItemOut(**item) for item in content["timeline"]],
+        patterns=content["patterns"],
+        questions=content["questions"],
+        post_workup_update=content["post_workup_update"],
+    )
+
+
+@router.post(
+    "/{patient_id}/workup-outcome",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def submit_workup_outcome(
+    patient_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    # The outcome body (HLA-B27, CRP, MRI) carries whatever clinical detail the
+    # clinician recorded; it is read here only to confirm the call, never stored or
+    # echoed back to the patient side (AC-027, NFR-009).
+    body: Annotated[dict, Body()],
+) -> WorkupOutcomeResponse:
+    record_workup_outcome(db, patient_id, body)
+    return WorkupOutcomeResponse()
 
 
 @router.get(

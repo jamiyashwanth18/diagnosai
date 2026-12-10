@@ -10,12 +10,20 @@ from datetime import datetime
 from app.api_model import ApiModel
 
 
-class IntakeAnswerRequest(ApiModel):
-    question: str
-    answer: str
+class IntakeSubmitRequest(ApiModel):
+    """The one-question-per-screen intake's five required topics (AC-023), submitted in
+    one call once the patient has answered every screen. Any other field the client
+    sends (such as a "why we ask" explanation shown on-screen) is ignored, not stored.
+    """
+
+    stiffness: str
+    night_pain: str
+    nsaid_response: str
+    family_history: str
+    body_map: str
 
 
-class IntakeAnswerResponse(ApiModel):
+class IntakeSubmitResponse(ApiModel):
     saved: bool = True
 
 
@@ -29,6 +37,15 @@ class TimelineItemOut(ApiModel):
 
 class TimelineResponse(ApiModel):
     timeline: list[TimelineItemOut]
+
+
+class TimelineGapOut(ApiModel):
+    """A visible gap in reachable history: no record, claim or intake answer falls
+    between these two dates (AC-020).
+    """
+
+    start: datetime
+    end: datetime
 
 
 class ScoreTriggerResponse(ApiModel):
@@ -87,6 +104,17 @@ class FhirResourceOut(ApiModel):
     resource_type: str
     source: str
     data: dict
+    created_at: datetime
+
+
+class ExtractedSignalOut(ApiModel):
+    """One signal the LLM extraction service pulled from a report or note's free
+    text, linked back to the FhirResource it came from (AC-060)."""
+
+    id: str
+    patient_id: str
+    fhir_resource_id: str
+    description: str
     created_at: datetime
 
 

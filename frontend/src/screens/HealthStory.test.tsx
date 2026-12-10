@@ -1,8 +1,26 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+import { api } from "@/api/client";
+import { apiOk, apiError } from "@/api/test-responses";
 
 import Screen from "./HealthStory";
+
+vi.mock("@/api/client", () => ({
+  api: { GET: vi.fn(), POST: vi.fn() },
+}));
+
+const FORBIDDEN_TERMS = [
+  /risk score/i,
+  /risk tier/i,
+  /high risk/i,
+  /low risk/i,
+  /ankylosing spondylitis/i,
+  /axial spondyloarthritis/i,
+  /axSpA/i,
+];
 
 function renderScreen(state?: unknown) {
   return render(
@@ -15,6 +33,11 @@ function renderScreen(state?: unknown) {
 }
 
 describe("HealthStory", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+    vi.mocked(api.GET).mockResolvedValue(apiOk({ timeline: [], gaps: [] }));
+  });
+
   it("[AC-008] enters directly into the picked persona's experience, with no other persona shown", async () => {
     renderScreen({ personaId: "hero-01", label: "Marcus Ellery", patientId: "patient-1" });
 
@@ -38,5 +61,104 @@ describe("HealthStory", () => {
     renderScreen();
 
     expect(await screen.findByText("Choose a demo persona")).toBeInTheDocument();
+  });
+
+  it("[AC-018] shows the merged records and claims as a single timeline ordered by date", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        timeline: [
+          { date: "2026-01-10T00:00:00Z", source: "Record", summary: "Primary care visit" },
+          {
+            date: "2026-06-20T00:00:00Z",
+            source: "Insurance claim",
+            summary: "Physical therapy, 6 visits",
+          },
+        ],
+        gaps: [],
+      }),
+    );
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    const first = await screen.findByText("Physical therapy, 6 visits");
+    const second = await screen.findByText("Primary care visit");
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("[AC-019] shows each item's date and its source tag of Record, Insurance claim or You told us", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        timeline: [
+          { date: "2026-01-10T00:00:00Z", source: "Record", summary: "Primary care visit" },
+          {
+            date: "2026-06-20T00:00:00Z",
+            source: "Insurance claim",
+            summary: "Physical therapy, 6 visits",
+          },
+          {
+            date: "2026-08-01T00:00:00Z",
+            source: "You told us",
+            summary: "Symptom check-in answers",
+          },
+        ],
+        gaps: [],
+      }),
+    );
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Primary care visit");
+    expect(screen.getByText("10 Jan 2026")).toBeInTheDocument();
+    expect(screen.getByText("20 Jun 2026")).toBeInTheDocument();
+    expect(screen.getByText("01 Aug 2026")).toBeInTheDocument();
+    expect(screen.getByText("Record")).toBeInTheDocument();
+    expect(screen.getByText("Insurance claim")).toBeInTheDocument();
+    expect(screen.getAllByText("You told us").length).toBeGreaterThan(0);
+  });
+
+  it("[AC-020] visibly indicates a gap in reachable history rather than hiding it", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        timeline: [
+          { date: "2026-01-10T00:00:00Z", source: "Record", summary: "Primary care visit" },
+        ],
+        gaps: [{ start: "2024-01-01T00:00:00Z", end: "2025-12-01T00:00:00Z" }],
+      }),
+    );
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Primary care visit");
+    expect(screen.getByText("Gap in your story")).toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing reachable between 01 Jan 2024 and 01 Dec 2025."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-018] shows a message rather than the timeline when it fails to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    expect(
+      await screen.findByText("Your timeline did not load. Try again in a moment."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-027] shows no risk score, risk tier or named likely disease on the merged timeline or visit-prep sheet", async () => {
+    const user = userEvent.setup();
+    renderScreen({ personaId: "hero-07", label: "Jonah Breslin", patientId: "patient-7" });
+
+    await screen.findByText("Jonah Breslin", {}, { timeout: 2000 });
+    for (const term of FORBIDDEN_TERMS) {
+      expect(screen.queryByText(term)).toBeNull();
+    }
+
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+    expect(await screen.findByText("What your workup settled")).toBeInTheDocument();
+    for (const term of FORBIDDEN_TERMS) {
+      expect(screen.queryByText(term)).toBeNull();
+    }
+    expect(
+      screen.getByText(
+        /This sheet describes what is already in your records and what you told us\. It/,
+      ),
+    ).toBeInTheDocument();
   });
 });

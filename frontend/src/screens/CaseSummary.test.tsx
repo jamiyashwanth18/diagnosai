@@ -1,0 +1,118 @@
+import { render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+import { api } from "@/api/client";
+import { apiOk, apiError } from "@/api/test-responses";
+
+import Screen from "./CaseSummary";
+
+vi.mock("@/api/client", () => ({
+  api: { GET: vi.fn(), POST: vi.fn() },
+}));
+
+function renderScreen() {
+  return render(
+    <MemoryRouter initialEntries={["/case-summary"]}>
+      <Routes>
+        <Route path="/case-summary" element={<Screen />} />
+        <Route
+          path="/health-story"
+          element={<div data-testid="health-story-landing">On the timeline</div>}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("CaseSummary", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+  });
+
+  it("[AC-021] clicking an evidence item shows the matching item's date and source", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByText("HLA-B27 positive")[0]);
+
+    expect(
+      screen.getAllByText("Observation obs-4411, 14 Mar 2021, source: Record")[0],
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-021] opening in the timeline takes the clinician to the matching case's timeline", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        id: "obs-4411",
+        patientId: "hero-01",
+        resourceType: "Observation",
+        source: "Record",
+        data: {},
+        createdAt: "2021-03-14T00:00:00Z",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByText("HLA-B27 positive")[0]);
+    await screen.findAllByText("Open in the timeline");
+    await user.click(screen.getAllByText("Open in the timeline")[0]);
+
+    expect(await screen.findByTestId("health-story-landing")).toBeInTheDocument();
+  });
+
+  it("[AC-022] shows a loading state while the source record is fetched", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    vi.mocked(api.GET).mockReturnValue(
+      new Promise((res) => {
+        resolve = res;
+      }) as never,
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByText("HLA-B27 positive")[0]);
+
+    expect(screen.getAllByText("Loading the source record…")[0]).toBeInTheDocument();
+    await act(async () => {
+      resolve(apiOk({}));
+    });
+  });
+
+  it("[AC-022] shows an error message when the source record fails to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByText("HLA-B27 positive")[0]);
+
+    expect(
+      (await screen.findAllByText("Could not load the source record. Try again."))[0],
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-022] shows the underlying source record detail fetched from the resource endpoint", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        id: "obs-4411",
+        patientId: "hero-01",
+        resourceType: "Observation",
+        source: "Record",
+        data: {},
+        createdAt: "2021-03-14T00:00:00Z",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByText("HLA-B27 positive")[0]);
+
+    expect((await screen.findAllByText("Observation, obs-4411"))[0]).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/patients/{patient_id}/resources/{resource_id}", {
+      params: { path: { patient_id: "hero-01", resource_id: "obs-4411" } },
+    });
+  });
+});

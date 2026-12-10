@@ -3,13 +3,15 @@ business logic for ingestion, timeline, scoring, worklist, case summary and deci
 (US-029). Routers stay thin HTTP wrappers; the rules tested in tests/unit live here.
 """
 
+import base64
 import csv
 import io
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import anthropic
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -19,14 +21,17 @@ from app.errors import (
     invalid_claims_format,
     invalid_ingest_format,
     invalid_invite_link,
+    llm_credential_missing,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
 from app.models import (
     Decision,
+    ExtractedSignal,
     FhirResource,
     IngestJob,
+    IntakeResponse,
     InviteLink,
     Patient,
     Persona,
@@ -81,14 +86,147 @@ def get_patient_or_404(db: Session, patient_id: str) -> Patient:
     return patient
 
 
+# The environment variable the configured LLM API credential is read from (US-025,
+# AC-062), documented in .env.example. The underlying call is to the Anthropic SDK
+# (`anthropic`, already in requirements.txt), but the credential itself is named after
+# the role it plays here (the LLM used for signal extraction), not the vendor.
+LLM_CREDENTIAL_ENV_VAR = "LLM_API_KEY"
+
+# Only these resource types' free text ever reaches extraction (AC-060); a report's
+# imaging pixels are never processed (AC-061, NFR-017).
+SIGNAL_SOURCE_RESOURCE_TYPES = ("DiagnosticReport", "DocumentReference")
+
+_SIGNAL_EXTRACTION_MODEL = "claude-3-5-haiku-latest"
+
+_SIGNAL_EXTRACTION_PROMPT = (
+    "You are a clinical assistant extracting axSpA-relevant signals (for example "
+    "sacroiliitis wording or inflammatory back pain) from the report or note text "
+    "below. Reply with a JSON array of short signal descriptions found in the text, "
+    "or an empty array when none are relevant. Reply with only the JSON array.\n\n"
+    "Text:\n{text}"
+)
+
+
+def _resource_report_text(resource: FhirResource) -> str:
+    """The free text of a DiagnosticReport/DocumentReference resource.
+
+    Reads only text fields and text-typed attachments, so an image attachment's
+    binary content is never decoded or inspected, however it is corrupted (AC-061,
+    NFR-017): only this function, never the attachment's bytes, decides what is
+    "read" from a report.
+    """
+    data = resource.data if isinstance(resource.data, dict) else {}
+    parts: list[str] = []
+    for field in ("conclusion", "description"):
+        value = data.get(field)
+        if isinstance(value, str) and value.strip():
+            parts.append(value)
+    narrative = data.get("text")
+    if isinstance(narrative, dict):
+        div = narrative.get("div")
+        if isinstance(div, str) and div.strip():
+            parts.append(div)
+    for list_field in ("presentedForm", "content"):
+        for entry in data.get(list_field) or []:
+            attachment = entry.get("attachment") if isinstance(entry, dict) else None
+            if not isinstance(attachment, dict):
+                continue
+            content_type = attachment.get("contentType") or ""
+            if content_type and not content_type.startswith("text/"):
+                # Never an image (or any other binary) attachment: its data is never
+                # read, decoded or otherwise processed (AC-061, NFR-017).
+                continue
+            title = attachment.get("title")
+            if isinstance(title, str) and title.strip():
+                parts.append(title)
+            encoded = attachment.get("data")
+            if isinstance(encoded, str) and encoded:
+                try:
+                    parts.append(base64.b64decode(encoded).decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    continue
+    return "\n".join(parts)
+
+
+def _call_llm(text: str) -> list[str]:
+    """Ask the configured LLM for the axSpA-relevant signals in `text`.
+
+    Raises llm_credential_missing() when no LLM API credential is configured, so a
+    caller is told clearly rather than the extraction failing silently (AC-062,
+    NFR-016).
+    """
+    api_key = os.getenv(LLM_CREDENTIAL_ENV_VAR)
+    if not api_key:
+        raise llm_credential_missing()
+    client = anthropic.Anthropic(api_key=api_key)
+    response = client.messages.create(
+        model=_SIGNAL_EXTRACTION_MODEL,
+        max_tokens=512,
+        messages=[{"role": "user", "content": _SIGNAL_EXTRACTION_PROMPT.format(text=text)}],
+    )
+    reply = "".join(
+        block.text for block in response.content if getattr(block, "type", None) == "text"
+    )
+    try:
+        signals = json.loads(reply)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(signals, list):
+        return []
+    return [signal.strip() for signal in signals if isinstance(signal, str) and signal.strip()]
+
+
+def extract_signals(db: Session, patient_id: str) -> list[ExtractedSignal]:
+    """Extract axSpA-relevant signals from a patient's report/note free text,
+    linked back to the FhirResource they came from (AC-060).
+
+    Only DiagnosticReport/DocumentReference resources are considered, and only
+    their text (AC-061, NFR-017). A patient with none of that text is never sent to
+    the LLM and never requires a credential. When such text exists, a missing LLM
+    credential is raised clearly before anything is read or written (AC-062,
+    NFR-016), rather than extraction silently returning nothing.
+    """
+    candidates = [
+        (resource, _resource_report_text(resource))
+        for resource in list_fhir_resources(db, patient_id)
+        if resource.resource_type in SIGNAL_SOURCE_RESOURCE_TYPES
+    ]
+    sources = [(resource, text) for resource, text in candidates if text.strip()]
+    if not sources:
+        return []
+    if not os.getenv(LLM_CREDENTIAL_ENV_VAR):
+        raise llm_credential_missing()
+
+    db.execute(delete(ExtractedSignal).where(ExtractedSignal.patient_id == patient_id))
+    signals: list[ExtractedSignal] = []
+    for resource, text in sources:
+        for description in _call_llm(text):
+            signal = ExtractedSignal(
+                id=str(uuid4()),
+                patient_id=patient_id,
+                fhir_resource_id=resource.id,
+                description=description,
+                created_at=datetime.now(UTC),
+            )
+            db.add(signal)
+            signals.append(signal)
+    db.flush()
+    return signals
+
+
 def trigger_score(db: Session, patient_id: str) -> Score:
-    """(Re)score a patient from the red flags already recorded on their timeline."""
+    """(Re)score a patient from the red flags already recorded on their timeline,
+    plus any signal the LLM extraction service pulls from their report/note text
+    (US-025, AC-060).
+    """
     patient = get_patient_or_404(db, patient_id)
     red_flags = db.scalars(
         select(TimelineItem).where(
             TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
         )
     ).all()
+    extracted_signals = extract_signals(db, patient.id)
+    resource_evidence = _elevated_lab_evidence(list_fhir_resources(db, patient.id))
     tier = _tier_for(len(red_flags))
     reason = (
         f"{len(red_flags)} red-flag finding(s) on the timeline support a {tier.lower()} tier."
@@ -96,6 +234,11 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         else "No red-flag findings were found on the timeline."
     )
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
+    top_evidence.extend(resource_evidence)
+    top_evidence.extend(
+        {"description": signal.description, "source_id": signal.fhir_resource_id}
+        for signal in extracted_signals
+    )
     score = db.get(Score, patient.id)
     if score is None:
         score = Score(patient_id=patient.id, created_at=datetime.now(UTC))
@@ -110,12 +253,89 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     return score
 
 
+# A negative workup outcome lowers a patient's tier by one step rather than clearing it
+# outright (AC-043): a Low tier has nowhere lower to go.
+_LOWERED_TIER = {"High": "Medium", "Medium": "Low", "Low": "Low"}
+
+
+def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
+    """Record a negative workup outcome (HLA-B27, CRP, MRI) for a previously flagged
+    patient: lowers the tier internally by one step and marks the patient's visit-prep
+    sheet to carry a non-alarming post-workup update (US-018, AC-043; US-013, AC-032).
+
+    Never exposes the outcome's own clinical detail, the tier, or a disease name to the
+    patient side (AC-027, NFR-009): only the `lowered_by_workup` flag is set here, and
+    `get_visit_prep` turns that into one fixed, plain-language sentence.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    score = db.get(Score, patient.id)
+    if score is None:
+        score = trigger_score(db, patient.id)
+    score.tier = _LOWERED_TIER.get(score.tier, score.tier)
+    score.lowered_by_workup = True
+    score.created_at = datetime.now(UTC)
+    db.flush()
+    db.commit()
+    return score
+
+
 def get_case_summary(db: Session, patient_id: str) -> Score:
     get_patient_or_404(db, patient_id)
     score = db.get(Score, patient_id)
     if score is None:
         score = trigger_score(db, patient_id)
     return score
+
+
+# Generic, non-diagnostic prompts for the visit-prep sheet: they never name a disease or
+# cite the engine's own findings, only invite the patient to describe what they notice
+# (AC-027, NFR-009).
+_VISIT_PREP_QUESTIONS = (
+    "Has anything changed since your last visit?",
+    "Are your symptoms better, the same, or worse than before?",
+    "Is there anything you would like your clinician to know before your visit?",
+)
+
+# The one fixed, non-alarming sentence shown once a negative workup outcome has lowered
+# a patient's tier internally (AC-032): plain language only, never the outcome's own
+# clinical detail, a risk score, a tier or a disease name (AC-027, NFR-009).
+_POST_WORKUP_UPDATE_MESSAGE = (
+    "Good news: your recent follow-up results came back reassuring, and nothing "
+    "concerning was found. There is nothing further you need to do right now."
+)
+
+
+def get_visit_prep(db: Session, patient_id: str) -> dict:
+    """The patient-facing visit-prep sheet: a plain-language timeline, the patterns in
+    what the patient has already told us, and questions to think about before the visit
+    (US-013). Built only from the patient's own timeline and intake answers, never from
+    the scoring engine, so a risk score, risk tier or named likely disease is never
+    included here even once one has been computed for this patient (AC-027, NFR-009).
+    """
+    get_patient_or_404(db, patient_id)
+    entries = get_timeline(db, patient_id)
+    timeline = [{"date": entry["date"], "description": entry["summary"]} for entry in entries]
+    patterns: list[str] = []
+    intake = db.scalars(
+        select(IntakeResponse)
+        .where(IntakeResponse.patient_id == patient_id)
+        .order_by(IntakeResponse.created_at.desc())
+    ).first()
+    if intake is not None:
+        patterns.append(f"Morning stiffness: {intake.stiffness}")
+        patterns.append(f"Night pain: {intake.night_pain}")
+        patterns.append(f"Response to NSAIDs: {intake.nsaid_response}")
+        patterns.append(f"Family history: {intake.family_history}")
+    score = db.get(Score, patient_id)
+    post_workup_update = (
+        _POST_WORKUP_UPDATE_MESSAGE if score is not None and score.lowered_by_workup else None
+    )
+    return {
+        "timeline": timeline,
+        "patterns": patterns,
+        "questions": list(_VISIT_PREP_QUESTIONS),
+        "post_workup_update": post_workup_update,
+    }
 
 
 def record_intake_answer(
@@ -160,6 +380,86 @@ def record_intake_answer(
     return item
 
 
+def record_intake_submission(
+    db: Session,
+    patient_id: str,
+    *,
+    stiffness: str,
+    night_pain: str,
+    nsaid_response: str,
+    family_history: str,
+    body_map: str,
+) -> FhirResource:
+    """Store a completed one-question-per-screen symptom intake (US-009, AC-026).
+
+    All five required topics are persisted on the dedicated IntakeResponse row, and
+    mirrored into a FhirResource tagged patient-reported so it reads back tagged "You
+    told us" (AC-014) and appears on the timeline alongside the rest of the patient's
+    record. Only the five answers are stored: any other field a client sent (such as a
+    "why we ask" explanation) never reaches this function, because IntakeSubmitRequest
+    (app/schemas.py) only carries these five.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    response = IntakeResponse(
+        id=str(uuid4()),
+        patient_id=patient.id,
+        stiffness=stiffness,
+        night_pain=night_pain,
+        nsaid_response=nsaid_response,
+        family_history=family_history,
+        body_map=body_map,
+        created_at=datetime.now(UTC),
+    )
+    db.add(response)
+    db.flush()
+    return store_fhir_resource(
+        db,
+        patient.id,
+        "Observation",
+        SOURCE_PATIENT_REPORTED,
+        {
+            "stiffness": stiffness,
+            "nightPain": night_pain,
+            "nsaidResponse": nsaid_response,
+            "familyHistory": family_history,
+            "bodyMap": body_map,
+        },
+    )
+
+
+# A CRP reading at or above this level is read as an elevated, inflammation-supporting
+# result (common assay normal range tops out under this), rather than every CRP value
+# being cited as top evidence (AC-021).
+_CRP_ELEVATED_MG_PER_L = 10.0
+
+
+def _elevated_lab_evidence(resources: list[FhirResource]) -> list[dict]:
+    """Elevated CRP lab results among a patient's stored resources, cited as top
+    evidence linked back to the exact resource they came from (AC-021), so opening
+    that reference resolves to the same timeline item and source record (AC-022).
+    """
+    evidence: list[dict] = []
+    for resource in resources:
+        if resource.resource_type != "Observation":
+            continue
+        data = resource.data if isinstance(resource.data, dict) else {}
+        code = data.get("code")
+        label = code.get("text") if isinstance(code, dict) else None
+        if not isinstance(label, str) or "crp" not in label.lower():
+            continue
+        quantity = data.get("valueQuantity")
+        value = quantity.get("value") if isinstance(quantity, dict) else None
+        if not isinstance(value, int | float) or value < _CRP_ELEVATED_MG_PER_L:
+            continue
+        unit = quantity.get("unit") if isinstance(quantity, dict) else None
+        date = _resource_clinical_date(resource) or resource.created_at
+        value_text = f"{value:g}"
+        date_text = f"{date.day} {date.strftime('%b %Y')}"
+        description = f"Elevated {label} ({value_text} {unit}) on {date_text}".strip()
+        evidence.append({"description": description, "source_id": resource.id})
+    return evidence
+
+
 def _fhir_resource_summary(resource: FhirResource) -> str:
     """A short display summary for a FHIR resource shown on the timeline."""
     data = resource.data if isinstance(resource.data, dict) else {}
@@ -175,16 +475,84 @@ def _fhir_resource_summary(resource: FhirResource) -> str:
     return f"{resource.resource_type} record"
 
 
+# The fields a FHIR R4 resource (or a stored claims row) carries its own clinical event
+# date under, tried in order. A resource with none of these (for example, a bare
+# demographic Patient resource) falls back to its ingestion timestamp instead of being
+# excluded, so it still merges onto the timeline rather than vanishing silently.
+_CLINICAL_DATE_FIELDS = (
+    "recordedDate",
+    "effectiveDateTime",
+    "authoredOn",
+    "onsetDateTime",
+    "performedDateTime",
+    "issued",
+    "service_date",
+    "date",
+)
+
+
+def _parse_clinical_date(value: object) -> datetime | None:
+    """Parse a FHIR/claims date or date-time string, or return None.
+
+    Returned naive (no tzinfo), the same shape `created_at`/`occurred_at` come back as
+    from the database, so sorting and comparing never mixes aware and naive values.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        try:
+            parsed = datetime.strptime(text, "%Y-%m-%d")
+        except ValueError:
+            return None
+    return parsed.replace(tzinfo=None)
+
+
+def _resource_clinical_date(resource: FhirResource) -> datetime | None:
+    """The clinical event date a stored resource carries in its own data, if any."""
+    data = resource.data if isinstance(resource.data, dict) else {}
+    for field in _CLINICAL_DATE_FIELDS:
+        parsed = _parse_clinical_date(data.get(field))
+        if parsed is not None:
+            return parsed
+    period = data.get("period")
+    if isinstance(period, dict):
+        parsed = _parse_clinical_date(period.get("start"))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _ensure_utc(value: datetime) -> datetime:
+    """A stored timestamp back as UTC-aware, however it round-tripped through the
+    database (a timezone-naive column loses its offset on read): every stored
+    timestamp is written with datetime.now(UTC), so a naive value read back is always
+    UTC, never local time. Without this, a client reading the date back gets no
+    offset and cannot compare it against its own UTC clock (AC-019, TC-083).
+    """
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 def get_timeline(db: Session, patient_id: str) -> list[dict]:
     """The merged, date-ordered timeline: session-based TimelineItem rows alongside
     canonical FhirResource rows, each tagged with its source origin (AC-013, AC-067).
+
+    Each record/claim is dated by its own clinical event date when its data carries one
+    (AC-018, AC-019), falling back to its ingestion timestamp otherwise; a patient-reported
+    item is always dated by when it was submitted, never a date parsed from its answer
+    text (AC-019). Every FHIR R4 resource type a persona is ingested with, including its
+    Patient resource, is represented and retrievable (AC-013).
     """
     get_patient_or_404(db, patient_id)
     entries: list[dict] = []
     for item in db.scalars(select(TimelineItem).where(TimelineItem.patient_id == patient_id)).all():
         entries.append(
             {
-                "date": item.occurred_at,
+                "date": _ensure_utc(item.occurred_at),
                 "source": item.source,
                 "summary": item.summary,
                 "question": item.question,
@@ -196,9 +564,13 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
     for resource in db.scalars(
         select(FhirResource).where(FhirResource.patient_id == patient_id)
     ).all():
+        if resource.source == SOURCE_PATIENT_REPORTED:
+            date = resource.created_at
+        else:
+            date = _resource_clinical_date(resource) or resource.created_at
         entries.append(
             {
-                "date": resource.created_at,
+                "date": _ensure_utc(date),
                 "source": source_label(resource.source),
                 "summary": _fhir_resource_summary(resource),
                 "question": None,
@@ -209,6 +581,23 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
         )
     entries.sort(key=lambda entry: entry["date"])
     return entries
+
+
+# A stretch this wide between two consecutive timeline dates is shown as a gap rather
+# than hidden (AC-020); shorter stretches are ordinary spacing between routine visits.
+TIMELINE_GAP_THRESHOLD = timedelta(days=180)
+
+
+def compute_timeline_gaps(entries: list[dict]) -> list[dict]:
+    """The visible gaps in reachable history: stretches between consecutive timeline
+    items wider than TIMELINE_GAP_THRESHOLD (AC-020). `entries` must already be sorted
+    by date, as get_timeline returns them.
+    """
+    gaps: list[dict] = []
+    for previous, current in zip(entries, entries[1:], strict=False):
+        if current["date"] - previous["date"] > TIMELINE_GAP_THRESHOLD:
+            gaps.append({"start": previous["date"], "end": current["date"]})
+    return gaps
 
 
 _TIER_RANK = {"High": 0, "Medium": 1, "Low": 2}
@@ -306,8 +695,13 @@ def store_fhir_resource(
     get_patient_or_404(db, patient_id)
     if resource_type not in SUPPORTED_RESOURCE_TYPES:
         raise unsupported_resource_type()
+    # A resource ingested from a FHIR bundle keeps its own FHIR `id` so a timeline item
+    # derived from it, and the evidence that cites it, resolve back to the exact same
+    # record (AC-021, AC-022); anything without one (a claims row, an intake answer)
+    # gets a generated id instead.
+    own_id = data.get("id") if isinstance(data, dict) else None
     resource = FhirResource(
-        id=str(uuid4()),
+        id=own_id if isinstance(own_id, str) and own_id else str(uuid4()),
         patient_id=patient_id,
         resource_type=resource_type,
         source=source,

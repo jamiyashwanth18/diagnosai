@@ -85,6 +85,10 @@ class Score(Base):
     top_evidence: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     suggested_workup: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    # Set once a clinician has recorded a negative workup outcome for this patient
+    # (US-018, AC-043): the tier above has already been lowered accordingly, and the
+    # visit-prep sheet shows a non-alarming post-workup update (AC-027, AC-032).
+    lowered_by_workup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class FhirResource(Base):
@@ -135,12 +139,49 @@ class Decision(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 
+class ExtractedSignal(Base):
+    """One axSpA-relevant signal the LLM extraction service pulled from a report or
+    note's free text (US-025), linked back to the FhirResource it came from so the
+    case summary can show it tied to its source (AC-060).
+    """
+
+    __tablename__ = "extracted_signals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    fhir_resource_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("fhir_resources.id"), nullable=False
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
 class InviteLink(Base):
     """A patient's invite link (US-003): its token names the personas it offers."""
 
     __tablename__ = "invite_links"
 
     token: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class IntakeResponse(Base):
+    """One patient's completed one-question-per-screen symptom intake (US-009, AC-026).
+
+    Every submission carries all five required topics; `record_intake_submission`
+    (app/services.py) also mirrors this into a FhirResource so it reads back tagged
+    "You told us" and appears on the timeline alongside everything else.
+    """
+
+    __tablename__ = "intake_responses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    stiffness: Mapped[str] = mapped_column(Text, nullable=False)
+    night_pain: Mapped[str] = mapped_column(Text, nullable=False)
+    nsaid_response: Mapped[str] = mapped_column(Text, nullable=False)
+    family_history: Mapped[str] = mapped_column(Text, nullable=False)
+    body_map: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 

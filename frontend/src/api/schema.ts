@@ -383,15 +383,26 @@ export interface components {
             /** Jobid */
             jobId: string;
         };
-        /** IntakeAnswerRequest */
-        IntakeAnswerRequest: {
-            /** Question */
-            question: string;
-            /** Answer */
-            answer: string;
+        /**
+         * IntakeSubmitRequest
+         * @description The one-question-per-screen intake's five required topics (AC-023), submitted in
+         *     one call once the patient has answered every screen. Any other field the client
+         *     sends (such as a "why we ask" explanation shown on-screen) is ignored, not stored.
+         */
+        IntakeSubmitRequest: {
+            /** Stiffness */
+            stiffness: string;
+            /** Nightpain */
+            nightPain: string;
+            /** Nsaidresponse */
+            nsaidResponse: string;
+            /** Familyhistory */
+            familyHistory: string;
+            /** Bodymap */
+            bodyMap: string;
         };
-        /** IntakeAnswerResponse */
-        IntakeAnswerResponse: {
+        /** IntakeSubmitResponse */
+        IntakeSubmitResponse: {
             /**
              * Saved
              * @default true
@@ -481,6 +492,23 @@ export interface components {
              */
             detail: string;
         };
+        /**
+         * TimelineGapOut
+         * @description A visible gap in reachable history: no record, claim or intake answer falls
+         *     between these two dates (AC-020).
+         */
+        TimelineGapOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+        };
         /** TimelineItemOut */
         TimelineItemOut: {
             /**
@@ -505,6 +533,11 @@ export interface components {
         TimelineResponse: {
             /** Timeline */
             timeline: components["schemas"]["TimelineItemOut"][];
+            /**
+             * Gaps
+             * @default []
+             */
+            gaps: components["schemas"]["TimelineGapOut"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -721,7 +754,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IntakeAnswerRequest"];
+                "application/json": components["schemas"]["IntakeSubmitRequest"];
             };
         };
         responses: {
@@ -731,8 +764,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IntakeAnswerResponse"];
+                    "application/json": components["schemas"]["IntakeSubmitResponse"];
                 };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
