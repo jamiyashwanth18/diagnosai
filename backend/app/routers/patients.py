@@ -151,6 +151,9 @@ def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Ca
             for row in criteria
         ],
         top_evidence=[EvidenceItemOut(**item) for item in score.top_evidence],
+        evidence_for=[EvidenceItemOut(**item) for item in score.evidence_for],
+        evidence_against=[EvidenceItemOut(**item) for item in score.evidence_against],
+        conflicting_labels=[ConflictingLabelOut(**item) for item in score.conflicting_labels],
         suggested_workup=[WorkupItemOut(**item) for item in score.suggested_workup],
     )
 

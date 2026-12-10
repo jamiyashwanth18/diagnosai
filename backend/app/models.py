@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -241,6 +241,25 @@ class ShareLink(Base):
     token: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
     patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
     invite_token: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class PipelineJob(Base):
+    """One row per ingest-to-summary demo run for a single persona (US-027, AC-065):
+    records how long the full path (ingest, score, case summary) took end to end, in
+    milliseconds, so the under-60-seconds demo requirement (NFR-001) can be checked
+    rather than assumed. Distinct from `IngestJob`, which tracks only the ingest step.
+    """
+
+    __tablename__ = "pipeline_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    patient_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("patients.id"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 

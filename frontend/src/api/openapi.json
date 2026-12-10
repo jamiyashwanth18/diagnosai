@@ -1067,6 +1067,30 @@
             "title": "Topevidence",
             "default": []
           },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
+          "conflictingLabels": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictingLabelOut"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
+            "default": []
+          },
           "suggestedWorkup": {
             "items": {
               "$ref": "#/components/schemas/WorkupItemOut"
@@ -1077,7 +1101,8 @@
           }
         },
         "type": "object",
-        "title": "CaseSummaryResponse"
+        "title": "CaseSummaryResponse",
+        "description": "The one-page case summary (US-022): the top card's tier and top evidence,\nlinked to source (AC-054), plus evidence for/against, named conflicting labels\nand the ASAS/SPARTAN criteria met/missing, one click away (AC-055)."
       },
       "ConflictingLabelOut": {
         "properties": {
@@ -1635,6 +1660,30 @@
             },
             "type": "array",
             "title": "Topevidence",
+            "default": []
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
+          "conflictingLabels": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictingLabelOut"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
             "default": []
           },
           "suggestedWorkup": {

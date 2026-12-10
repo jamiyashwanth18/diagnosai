@@ -76,7 +76,9 @@ def evaluate_criteria(
     )
 
 
-def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
+def score_tier(
+    criteria_met: dict[str, bool], *, has_named_alternative: bool = False
+) -> tuple[str, str]:
     """The single risk tier the rules-plus-model engine produces for a patient
     (AC-033), and the one-line reason behind it. `criteria_met` must already carry
     every entry of CRITERIA (evaluate_criteria always does).
@@ -86,6 +88,11 @@ def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
     re-scoring unchanged data always reproduces the identical tier (AC-034). The
     thresholds and minimum-criteria rule that turn that weighted score into a tier
     come from the axSpA condition pack (AC-048).
+
+    `has_named_alternative` is True when a look-alike condition with counter-evidence
+    was found on the patient's record (US-016): a named alternative explanation for
+    axSpA-supporting findings means the engine never reports High confidence for
+    that patient, since a credible competing explanation is on file (AC-039, AC-040).
     """
     met_count = sum(1 for met in criteria_met.values() if met)
     if met_count < PACK.min_criteria_met_to_score:
@@ -103,6 +110,13 @@ def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
         tier = "Moderate"
     else:
         tier = "Low"
+    if has_named_alternative and tier == "High":
+        tier = "Moderate"
+        reason = (
+            "A named alternative condition with counter-evidence is on file, so this "
+            "looks like it, isn't: capped at a moderate tier rather than high."
+        )
+        return tier, reason
     reason = (
         f"{met_count} of {len(CRITERIA)} ASAS/SPARTAN criteria met supports a {tier.lower()} tier."
     )

@@ -8,6 +8,7 @@ import csv
 import io
 import json
 import os
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -16,6 +17,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import scoring
+from app.conditions.active_pack import resolve_override_pack
+from app.conditions.loader import evaluate_criteria as evaluate_pack_criteria
 from app.errors import (
     fhir_resource_not_found,
     ingest_job_not_found,
@@ -41,6 +44,7 @@ from app.models import (
     InviteLink,
     Patient,
     Persona,
+    PipelineJob,
     Score,
     ShareLink,
     TimelineItem,
@@ -311,6 +315,12 @@ _CONFLICTING_LABEL_EXPLANATIONS: dict[str, str] = {
         "resemble axSpA symptoms, but it does not explain objective inflammatory "
         "or imaging findings."
     ),
+    "osteitis condensans ilii": (
+        "Osteitis condensans ilii can show sclerosis on sacroiliac imaging that "
+        "looks like sacroiliitis, but it is a degenerative, non-inflammatory "
+        "finding and does not explain elevated inflammatory markers or a positive "
+        "NSAID response."
+    ),
 }
 
 
@@ -353,6 +363,62 @@ def _evidence_against(conflicting_labels: list[dict]) -> list[dict]:
         }
         for item in conflicting_labels
     ]
+
+
+# A keyword in a DiagnosticReport/DocumentReference's own free text to the ASAS/SPARTAN
+# criterion it would otherwise support (AC-036): when one of these appears negated
+# (preceded by a negation marker such as "no " or "not "), the finding counts as
+# evidence against the axSpA flag rather than for it, linked to the record it came
+# from (AC-038).
+_COUNTER_EVIDENCE_CRITERION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Inflammatory back pain": ("back pain", "stiffness", "worse after rest"),
+    "Positive NSAID response": ("nsaid",),
+    "Family history of axSpA": ("family history",),
+    "Elevated inflammatory markers (CRP)": ("crp",),
+    "Peripheral or extra-articular manifestation": ("peripheral", "extra-articular"),
+}
+
+# Words that negate a nearby criterion keyword (AC-036): found within a short window
+# immediately before the keyword, so "no morning stiffness" counts against the
+# "Inflammatory back pain" criterion but "stiffness" alone does not.
+_NEGATION_MARKERS = ("no ", "not ", "denies", "without", "negative for", "ruled out", "resolved")
+
+# How many characters before a matched keyword are checked for a negation marker.
+_NEGATION_WINDOW = 20
+
+
+def _counter_evidence(resources: list[FhirResource]) -> list[dict]:
+    """Evidence against the axSpA flag found directly in a report or note's own free
+    text (AC-036): a criterion-supporting phrase that is explicitly negated nearby
+    (e.g. "no morning stiffness", "symptoms not worse after rest") counts as evidence
+    against that finding, linked to the specific source record it came from (AC-038),
+    independent of (and additional to) any conflicting label found on the record.
+    """
+    items: list[dict] = []
+    for resource in resources:
+        if resource.resource_type not in SIGNAL_SOURCE_RESOURCE_TYPES:
+            continue
+        text = _resource_report_text(resource)
+        if not text.strip():
+            continue
+        lowered = text.lower()
+        for criterion, keywords in _COUNTER_EVIDENCE_CRITERION_KEYWORDS.items():
+            for keyword in keywords:
+                index = lowered.find(keyword)
+                if index == -1:
+                    continue
+                window = lowered[max(0, index - _NEGATION_WINDOW) : index]
+                if any(marker in window for marker in _NEGATION_MARKERS):
+                    items.append(
+                        {
+                            "description": (
+                                f"No {criterion.lower()} evidence found ('{keyword}' "
+                                f"negated): {text.strip()}"
+                            ),
+                            "source_id": resource.id,
+                        }
+                    )
+    return items
 
 
 def _criterion_source_ids(
@@ -403,7 +469,37 @@ def _criterion_source_ids(
     return sources
 
 
-def trigger_score(db: Session, patient_id: str) -> Score:
+def _score_with_pack(pack, criteria_met: dict[str, bool]) -> tuple[str, str]:
+    """The tier and one-line reason for a newly supplied condition pack (AC-049): the
+    same minimum-criteria-met and threshold rule app/scoring.py applies for axSpA, but
+    driven entirely by this pack's own weights and thresholds, so a brand-new
+    condition scores correctly from its own configuration alone, with no change to
+    app/scoring.py itself.
+    """
+    met_count = sum(1 for met in criteria_met.values() if met)
+    if met_count < pack.min_criteria_met_to_score:
+        return (
+            "Insufficient history",
+            f"No {pack.name} criterion is supported by the reachable history on file.",
+        )
+    total_weight = sum(pack.weights.values()) or 1.0
+    weighted_score = (
+        sum(pack.weights.get(name, 0.0) for name, met in criteria_met.items() if met) / total_weight
+    )
+    if weighted_score >= pack.high_threshold:
+        tier = "High"
+    elif weighted_score >= pack.moderate_threshold:
+        tier = "Moderate"
+    else:
+        tier = "Low"
+    reason = (
+        f"{met_count} of {len(pack.criteria)} {pack.name} criteria met supports a "
+        f"{tier.lower()} tier."
+    )
+    return tier, reason
+
+
+def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool = True) -> Score:
     """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
     criteria rules are evaluated from the patient's intake answers and the clinical
     evidence already found on their record (red-flag timeline findings, an elevated
@@ -414,6 +510,12 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     Re-scoring unchanged data always reproduces the identical tier and criteria
     (AC-034): nothing here fits or updates the model, and the criteria rules are pure
     functions of the patient's current intake answers and evidence.
+
+    `extract_signals_enabled` is False only for the ingest-to-summary demo path
+    (US-027, AC-065): that path must land in under 60 seconds and without depending on
+    an LLM credential being configured (NFR-001, NFR-016), so it skips the
+    network-bound signal extraction step rather than risk its latency or a missing
+    credential.
     """
     patient = get_patient_or_404(db, patient_id)
     red_flags = list(
@@ -423,23 +525,39 @@ def trigger_score(db: Session, patient_id: str) -> Score:
             )
         ).all()
     )
-    extracted_signals = extract_signals(db, patient.id)
+    extracted_signals = extract_signals(db, patient.id) if extract_signals_enabled else []
     resources = list_fhir_resources(db, patient.id)
     resource_evidence = _elevated_lab_evidence(resources)
     intake = _latest_intake(db, patient.id)
 
-    criteria_met = scoring.evaluate_criteria(
-        stiffness=intake.stiffness if intake else None,
-        night_pain=intake.night_pain if intake else None,
-        nsaid_response=intake.nsaid_response if intake else None,
-        family_history=intake.family_history if intake else None,
-        body_map=intake.body_map if intake else None,
-        has_sacroiliitis_evidence=_has_sacroiliitis_evidence(red_flags, extracted_signals),
-        has_elevated_crp=bool(resource_evidence),
-    )
-    for criterion, met in _red_flag_criteria_met(red_flags).items():
-        criteria_met[criterion] = criteria_met[criterion] or met
-    tier, reason = scoring.score_tier(criteria_met)
+    # A newly supplied condition pack configuration takes over scoring entirely
+    # (AC-049): nothing axSpA-specific below (its criterion-keyword sourcing, its
+    # model-artifact weighting, its named-alternative capping) applies to a condition
+    # it never described, so a supplied pack is read purely through the generic
+    # loader and scored from its own configured weights and thresholds instead.
+    override_pack = resolve_override_pack()
+    pack_inputs = {
+        "stiffness": intake.stiffness if intake else None,
+        "night_pain": intake.night_pain if intake else None,
+        "nsaid_response": intake.nsaid_response if intake else None,
+        "family_history": intake.family_history if intake else None,
+        "body_map": intake.body_map if intake else None,
+        "has_sacroiliitis_evidence": _has_sacroiliitis_evidence(red_flags, extracted_signals),
+        "has_elevated_crp": bool(resource_evidence),
+    }
+    conflicting_labels = _conflicting_labels(resources)
+    if override_pack is not None:
+        pack_criteria = override_pack.criteria
+        criteria_met = evaluate_pack_criteria(override_pack, pack_inputs)
+        tier, reason = _score_with_pack(override_pack, criteria_met)
+    else:
+        pack_criteria = scoring.CRITERIA
+        criteria_met = scoring.evaluate_criteria(**pack_inputs)
+        for criterion, met in _red_flag_criteria_met(red_flags).items():
+            criteria_met[criterion] = criteria_met[criterion] or met
+        tier, reason = scoring.score_tier(
+            criteria_met, has_named_alternative=bool(conflicting_labels)
+        )
 
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
     top_evidence.extend(resource_evidence)
@@ -447,13 +565,16 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         {"description": signal.description, "source_id": signal.fhir_resource_id}
         for signal in extracted_signals
     )
-    conflicting_labels = _conflicting_labels(resources)
-    criterion_sources = _criterion_source_ids(
-        criteria_met=criteria_met,
-        intake=intake,
-        red_flags=red_flags,
-        resource_evidence=resource_evidence,
-        extracted_signals=extracted_signals,
+    criterion_sources = (
+        {}
+        if override_pack is not None
+        else _criterion_source_ids(
+            criteria_met=criteria_met,
+            intake=intake,
+            red_flags=red_flags,
+            resource_evidence=resource_evidence,
+            extracted_signals=extracted_signals,
+        )
     )
     score = db.get(Score, patient.id)
     if score is None:
@@ -463,18 +584,22 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     score.reason = reason
     score.top_evidence = top_evidence
     score.evidence_for = top_evidence
-    score.evidence_against = _evidence_against(conflicting_labels)
+    score.evidence_against = _evidence_against(conflicting_labels) + _counter_evidence(resources)
     score.conflicting_labels = conflicting_labels
     score.suggested_workup = (
-        _missing_data_needs(criteria_met)
-        if tier == "Insufficient history"
-        else _WORKUP_BY_TIER[tier]
+        []
+        if override_pack is not None
+        else (
+            _missing_data_needs(criteria_met)
+            if tier == "Insufficient history"
+            else _WORKUP_BY_TIER[tier]
+        )
     )
     score.created_at = datetime.now(UTC)
     db.flush()
 
     db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
-    for criterion in scoring.CRITERIA:
+    for criterion in pack_criteria:
         db.add(
             CriteriaResult(
                 id=str(uuid4()),
@@ -1253,6 +1378,44 @@ def ingest_persona(
         id=str(uuid4()),
         persona_id=job_persona_id,
         status="completed",
+        created_at=datetime.now(UTC),
+    )
+    db.add(job)
+    db.flush()
+    db.commit()
+    return job
+
+
+def run_demo_pipeline(
+    db: Session, persona_id: str, bundle_text: str, claims_text: str
+) -> PipelineJob:
+    """Run the ingest-to-summary demo path for one supplied persona, end to end, in a
+    single timed call (US-027): ingest its bundle and claims file, score the resulting
+    patient, and produce their clinician case summary. Skips the network-bound signal
+    extraction step (US-025) so the run never depends on an LLM credential being
+    configured and stays inside the demo's 60-second budget (AC-065, NFR-001).
+
+    Records a `PipelineJob` with the run's measured duration in milliseconds so the
+    budget can be checked, not assumed.
+    """
+    started = time.monotonic()
+    ingest_job = ingest_persona(db, persona_id, bundle_text, claims_text)
+    patient = db.scalars(
+        select(Patient)
+        .where(Patient.persona_id == ingest_job.persona_id)
+        .order_by(Patient.created_at.desc())
+    ).first()
+    if patient is None:
+        raise invalid_ingest_format()
+    trigger_score(db, patient.id, extract_signals_enabled=False)
+    get_case_summary(db, patient.id)
+    duration_ms = int((time.monotonic() - started) * 1000)
+    job = PipelineJob(
+        id=str(uuid4()),
+        persona_id=persona_id,
+        patient_id=patient.id,
+        status="completed",
+        duration_ms=duration_ms,
         created_at=datetime.now(UTC),
     )
     db.add(job)
