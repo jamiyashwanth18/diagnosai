@@ -15,6 +15,7 @@ import anthropic
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import scoring
 from app.errors import (
     fhir_resource_not_found,
     ingest_job_not_found,
@@ -27,6 +28,7 @@ from app.errors import (
     unsupported_resource_type,
 )
 from app.models import (
+    CriteriaResult,
     Decision,
     ExtractedSignal,
     FhirResource,
@@ -50,13 +52,8 @@ def configured_services() -> dict[str, bool]:
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
 
 
-# Tiers, from the fewest red flags on a patient's timeline to the most. A tier is never
-# chosen from a patient's id: it always comes from what is actually on their timeline.
-_TIER_THRESHOLDS = (
-    (3, "High"),
-    (1, "Medium"),
-)
-
+# The suggested workup items shown for each tier the rules-plus-model engine can
+# produce (AC-033); an "Insufficient history" patient has nothing to suggest yet.
 _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
     "High": [
         {
@@ -65,18 +62,32 @@ _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
         },
         {"item": "CRP", "reason": "An elevated level corroborates an inflammatory process."},
     ],
-    "Medium": [
+    "Moderate": [
         {"item": "CRP", "reason": "Clarifies whether an inflammatory process is present."},
     ],
     "Low": [],
+    "Insufficient history": [],
 }
 
 
-def _tier_for(red_flag_count: int) -> str:
-    for threshold, tier in _TIER_THRESHOLDS:
-        if red_flag_count >= threshold:
-            return tier
-    return "Low"
+def _has_sacroiliitis_evidence(
+    red_flags: list[TimelineItem], extracted_signals: list[ExtractedSignal]
+) -> bool:
+    """Imaging or clinical evidence of sacroiliitis already found on the patient's
+    record (one of the ASAS/SPARTAN criteria, AC-035): a red-flag timeline finding, or
+    an LLM-extracted signal naming sacroiliitis.
+    """
+    if red_flags:
+        return True
+    return any("sacroiliitis" in signal.description.lower() for signal in extracted_signals)
+
+
+def _latest_intake(db: Session, patient_id: str) -> IntakeResponse | None:
+    return db.scalars(
+        select(IntakeResponse)
+        .where(IntakeResponse.patient_id == patient_id)
+        .order_by(IntakeResponse.created_at.desc())
+    ).first()
 
 
 def get_patient_or_404(db: Session, patient_id: str) -> Patient:
@@ -215,24 +226,41 @@ def extract_signals(db: Session, patient_id: str) -> list[ExtractedSignal]:
 
 
 def trigger_score(db: Session, patient_id: str) -> Score:
-    """(Re)score a patient from the red flags already recorded on their timeline,
-    plus any signal the LLM extraction service pulls from their report/note text
-    (US-025, AC-060).
+    """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
+    criteria rules are evaluated from the patient's intake answers and the clinical
+    evidence already found on their record (red-flag timeline findings, an elevated
+    CRP lab result, and any signal the LLM extraction service pulls from their
+    report/note text, US-025, AC-060), then combined with the static pre-trained model
+    artifact for inference only (AC-034) to produce a single tier (AC-033).
+
+    Re-scoring unchanged data always reproduces the identical tier and criteria
+    (AC-034): nothing here fits or updates the model, and the criteria rules are pure
+    functions of the patient's current intake answers and evidence.
     """
     patient = get_patient_or_404(db, patient_id)
-    red_flags = db.scalars(
-        select(TimelineItem).where(
-            TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
-        )
-    ).all()
-    extracted_signals = extract_signals(db, patient.id)
-    resource_evidence = _elevated_lab_evidence(list_fhir_resources(db, patient.id))
-    tier = _tier_for(len(red_flags))
-    reason = (
-        f"{len(red_flags)} red-flag finding(s) on the timeline support a {tier.lower()} tier."
-        if red_flags
-        else "No red-flag findings were found on the timeline."
+    red_flags = list(
+        db.scalars(
+            select(TimelineItem).where(
+                TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
+            )
+        ).all()
     )
+    extracted_signals = extract_signals(db, patient.id)
+    resources = list_fhir_resources(db, patient.id)
+    resource_evidence = _elevated_lab_evidence(resources)
+    intake = _latest_intake(db, patient.id)
+
+    criteria_met = scoring.evaluate_criteria(
+        stiffness=intake.stiffness if intake else None,
+        night_pain=intake.night_pain if intake else None,
+        nsaid_response=intake.nsaid_response if intake else None,
+        family_history=intake.family_history if intake else None,
+        body_map=intake.body_map if intake else None,
+        has_sacroiliitis_evidence=_has_sacroiliitis_evidence(red_flags, extracted_signals),
+        has_elevated_crp=bool(resource_evidence),
+    )
+    tier, reason = scoring.score_tier(criteria_met)
+
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
     top_evidence.extend(resource_evidence)
     top_evidence.extend(
@@ -249,13 +277,40 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     score.suggested_workup = _WORKUP_BY_TIER[tier]
     score.created_at = datetime.now(UTC)
     db.flush()
+
+    db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
+    for criterion in scoring.CRITERIA:
+        db.add(
+            CriteriaResult(
+                id=str(uuid4()),
+                patient_id=patient.id,
+                criterion=criterion,
+                met=criteria_met[criterion],
+            )
+        )
+    db.flush()
     db.commit()
     return score
 
 
+def get_criteria_results(db: Session, patient_id: str) -> list[CriteriaResult]:
+    """The ASAS/SPARTAN criteria met and missing for a patient's latest score
+    (AC-035); empty for a patient who has not yet been scored.
+    """
+    get_patient_or_404(db, patient_id)
+    return list(
+        db.scalars(select(CriteriaResult).where(CriteriaResult.patient_id == patient_id)).all()
+    )
+
+
 # A negative workup outcome lowers a patient's tier by one step rather than clearing it
-# outright (AC-043): a Low tier has nowhere lower to go.
-_LOWERED_TIER = {"High": "Medium", "Medium": "Low", "Low": "Low"}
+# outright (AC-043): a Low or Insufficient history tier has nowhere lower to go.
+_LOWERED_TIER = {
+    "High": "Moderate",
+    "Moderate": "Low",
+    "Low": "Low",
+    "Insufficient history": "Insufficient history",
+}
 
 
 def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
@@ -279,12 +334,13 @@ def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
     return score
 
 
-def get_case_summary(db: Session, patient_id: str) -> Score:
+def get_case_summary(db: Session, patient_id: str) -> Score | None:
+    """The patient's latest score, or None when they have not yet been scored
+    (AC-035): no tier or criteria list is shown until POST /patients/{id}/score has
+    run, rather than scoring the patient as a side effect of merely viewing them.
+    """
     get_patient_or_404(db, patient_id)
-    score = db.get(Score, patient_id)
-    if score is None:
-        score = trigger_score(db, patient_id)
-    return score
+    return db.get(Score, patient_id)
 
 
 # Generic, non-diagnostic prompts for the visit-prep sheet: they never name a disease or
@@ -608,7 +664,7 @@ def compute_timeline_gaps(entries: list[dict]) -> list[dict]:
     return gaps
 
 
-_TIER_RANK = {"High": 0, "Medium": 1, "Low": 2}
+_TIER_RANK = {"High": 0, "Moderate": 1, "Low": 2}
 
 
 def get_worklist(
@@ -758,6 +814,7 @@ def delete_patient(db: Session, patient_id: str) -> None:
     db.execute(delete(FhirResource).where(FhirResource.patient_id == patient.id))
     db.execute(delete(TimelineItem).where(TimelineItem.patient_id == patient.id))
     db.execute(delete(Score).where(Score.patient_id == patient.id))
+    db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
     db.execute(delete(Decision).where(Decision.patient_id == patient.id))
     db.delete(patient)
     db.flush()

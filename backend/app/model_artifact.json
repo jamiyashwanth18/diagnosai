@@ -1,0 +1,8 @@
+{
+  "Inflammatory back pain": 0.25,
+  "Positive NSAID response": 0.2,
+  "Family history of axSpA": 0.15,
+  "Elevated inflammatory markers (CRP)": 0.2,
+  "Imaging or clinical evidence of sacroiliitis": 0.15,
+  "Peripheral or extra-articular manifestation": 0.05
+}

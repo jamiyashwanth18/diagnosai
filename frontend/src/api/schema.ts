@@ -339,13 +339,35 @@ export interface components {
         /** CaseSummaryResponse */
         CaseSummaryResponse: {
             /** Tier */
-            tier: string;
+            tier?: string | null;
             /** Reason */
-            reason: string;
-            /** Topevidence */
+            reason?: string | null;
+            /**
+             * Criteria
+             * @default []
+             */
+            criteria: components["schemas"]["CriteriaResultOut"][];
+            /**
+             * Topevidence
+             * @default []
+             */
             topEvidence: components["schemas"]["EvidenceItemOut"][];
-            /** Suggestedworkup */
+            /**
+             * Suggestedworkup
+             * @default []
+             */
             suggestedWorkup: components["schemas"]["WorkupItemOut"][];
+        };
+        /**
+         * CriteriaResultOut
+         * @description One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
+         *     whether it was met or missing (AC-035).
+         */
+        CriteriaResultOut: {
+            /** Criterion */
+            criterion: string;
+            /** Met */
+            met: boolean;
         };
         /** CurrentUser */
         CurrentUser: {
@@ -494,7 +516,12 @@ export interface components {
             /** Patientid */
             patientId: string;
         };
-        /** ScoreTriggerResponse */
+        /**
+         * ScoreTriggerResponse
+         * @description The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
+         *     single tier, taken from High, Moderate, Low or Insufficient history, with the
+         *     criteria_result list that supports it (AC-035).
+         */
         ScoreTriggerResponse: {
             /**
              * Triggered
@@ -503,6 +530,11 @@ export interface components {
             triggered: boolean;
             /** Tier */
             tier: string;
+            /**
+             * Criteria
+             * @default []
+             */
+            criteria: components["schemas"]["CriteriaResultOut"][];
         };
         /**
          * StubResponse
@@ -764,6 +796,13 @@ export interface operations {
                     "application/json": components["schemas"]["ScoreTriggerResponse"];
                 };
             };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -794,6 +833,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CaseSummaryResponse"];
                 };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

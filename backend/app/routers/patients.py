@@ -16,6 +16,7 @@ from app.database import get_db
 from app.routers import protected_router
 from app.schemas import (
     CaseSummaryResponse,
+    CriteriaResultOut,
     DecisionRequest,
     DecisionResponse,
     EvidenceItemOut,
@@ -31,6 +32,7 @@ from app.services import (
     compute_timeline_gaps,
     delete_patient,
     get_case_summary,
+    get_criteria_results,
     get_decision,
     get_fhir_resource,
     get_timeline,
@@ -111,18 +113,32 @@ def list_patients_endpoint(db: Annotated[Session, Depends(get_db)]) -> PatientsR
     )
 
 
-@router.post("/{patient_id}/score")
+@router.post(
+    "/{patient_id}/score",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def score_patient(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> ScoreTriggerResponse:
     score = trigger_score(db, patient_id)
-    return ScoreTriggerResponse(tier=score.tier)
+    criteria = get_criteria_results(db, patient_id)
+    return ScoreTriggerResponse(
+        tier=score.tier,
+        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
+    )
 
 
-@router.get("/{patient_id}/case-summary")
+@router.get(
+    "/{patient_id}/case-summary",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> CaseSummaryResponse:
     score = get_case_summary(db, patient_id)
+    if score is None:
+        return CaseSummaryResponse()
+    criteria = get_criteria_results(db, patient_id)
     return CaseSummaryResponse(
         tier=score.tier,
         reason=score.reason,
+        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
         top_evidence=[EvidenceItemOut(**item) for item in score.top_evidence],
         suggested_workup=[WorkupItemOut(**item) for item in score.suggested_workup],
     )

@@ -48,9 +48,24 @@ class TimelineGapOut(ApiModel):
     end: datetime
 
 
+class CriteriaResultOut(ApiModel):
+    """One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
+    whether it was met or missing (AC-035).
+    """
+
+    criterion: str
+    met: bool
+
+
 class ScoreTriggerResponse(ApiModel):
+    """The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
+    single tier, taken from High, Moderate, Low or Insufficient history, with the
+    criteria_result list that supports it (AC-035).
+    """
+
     triggered: bool = True
     tier: str
+    criteria: list[CriteriaResultOut] = []
 
 
 class EvidenceItemOut(ApiModel):
@@ -64,10 +79,13 @@ class WorkupItemOut(ApiModel):
 
 
 class CaseSummaryResponse(ApiModel):
-    tier: str
-    reason: str
-    top_evidence: list[EvidenceItemOut]
-    suggested_workup: list[WorkupItemOut]
+    # Null when the patient has not yet been scored (AC-035): no tier or criteria
+    # list is shown until POST /patients/{id}/score has run.
+    tier: str | None = None
+    reason: str | None = None
+    criteria: list[CriteriaResultOut] = []
+    top_evidence: list[EvidenceItemOut] = []
+    suggested_workup: list[WorkupItemOut] = []
 
 
 class WorklistRow(ApiModel):

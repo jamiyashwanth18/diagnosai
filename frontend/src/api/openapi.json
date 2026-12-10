@@ -160,6 +160,9 @@
               }
             }
           },
+          "404": {
+            "description": "No patient was found with that id."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -206,6 +209,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No patient was found with that id."
           },
           "422": {
             "description": "Validation Error",
@@ -911,36 +917,73 @@
       "CaseSummaryResponse": {
         "properties": {
           "tier": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Tier"
           },
           "reason": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResultOut"
+            },
+            "type": "array",
+            "title": "Criteria",
+            "default": []
           },
           "topEvidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceItemOut"
             },
             "type": "array",
-            "title": "Topevidence"
+            "title": "Topevidence",
+            "default": []
           },
           "suggestedWorkup": {
             "items": {
               "$ref": "#/components/schemas/WorkupItemOut"
             },
             "type": "array",
-            "title": "Suggestedworkup"
+            "title": "Suggestedworkup",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "CaseSummaryResponse"
+      },
+      "CriteriaResultOut": {
+        "properties": {
+          "criterion": {
+            "type": "string",
+            "title": "Criterion"
+          },
+          "met": {
+            "type": "boolean",
+            "title": "Met"
           }
         },
         "type": "object",
         "required": [
-          "tier",
-          "reason",
-          "topEvidence",
-          "suggestedWorkup"
+          "criterion",
+          "met"
         ],
-        "title": "CaseSummaryResponse"
+        "title": "CriteriaResultOut",
+        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035)."
       },
       "CurrentUser": {
         "properties": {
@@ -1325,13 +1368,22 @@
           "tier": {
             "type": "string",
             "title": "Tier"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResultOut"
+            },
+            "type": "array",
+            "title": "Criteria",
+            "default": []
           }
         },
         "type": "object",
         "required": [
           "tier"
         ],
-        "title": "ScoreTriggerResponse"
+        "title": "ScoreTriggerResponse",
+        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035)."
       },
       "StubResponse": {
         "properties": {

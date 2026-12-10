@@ -14,12 +14,22 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app import scoring
 from app.database import Base
 from app.errors import patient_not_found
-from app.models import Decision, FhirResource, IntakeResponse, Patient, Score, TimelineItem
+from app.models import (
+    CriteriaResult,
+    Decision,
+    FhirResource,
+    IntakeResponse,
+    Patient,
+    Score,
+    TimelineItem,
+)
 from app.services import (
-    _tier_for,
     delete_patient,
+    get_case_summary,
+    get_criteria_results,
     get_decision,
     get_fhir_resource,
     get_timeline,
@@ -63,24 +73,69 @@ def _add_timeline_item(db: Session, patient_id: str, *, is_red_flag: bool) -> No
     db.flush()
 
 
-def test_ac067_tier_rises_with_the_number_of_red_flags() -> None:
-    assert _tier_for(0) == "Low"
-    assert _tier_for(1) == "Medium"
-    assert _tier_for(2) == "Medium"
-    assert _tier_for(3) == "High"
-    assert _tier_for(5) == "High"
+def _add_intake(
+    db: Session,
+    patient_id: str,
+    *,
+    stiffness: str = "No",
+    night_pain: str = "No",
+    nsaid_response: str = "Don't know",
+    family_history: str = "Don't know",
+    body_map: str = "No region selected",
+) -> None:
+    db.add(
+        IntakeResponse(
+            id=f"intake-{patient_id}",
+            patient_id=patient_id,
+            stiffness=stiffness,
+            night_pain=night_pain,
+            nsaid_response=nsaid_response,
+            family_history=family_history,
+            body_map=body_map,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.flush()
 
 
-def test_ac067_trigger_score_persists_a_high_tier_from_enough_red_flags(db: Session) -> None:
+def test_ac033_patient_with_no_evidence_scores_insufficient_history(db: Session) -> None:
+    _add_patient(db, "PT-NONE")
+    _add_intake(db, "PT-NONE")
+
+    score = trigger_score(db, "PT-NONE")
+
+    assert score.tier == "Insufficient history"
+    criteria = {row.criterion: row.met for row in get_criteria_results(db, "PT-NONE")}
+    assert all(met is False for met in criteria.values())
+
+
+def test_ac033_trigger_score_persists_a_high_tier_from_rich_evidence(db: Session) -> None:
     _add_patient(db, "PT-1")
     for _ in range(3):
         _add_timeline_item(db, "PT-1", is_red_flag=True)
+    _add_intake(
+        db,
+        "PT-1",
+        stiffness="Yes, worse after rest",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
 
     score = trigger_score(db, "PT-1")
 
     assert score.tier == "High"
-    assert len(score.top_evidence) == 3
     assert score.suggested_workup  # a High tier always carries a suggested workup
+    criteria = {row.criterion: row.met for row in get_criteria_results(db, "PT-1")}
+    assert criteria["Inflammatory back pain"] is True
+    assert criteria["Imaging or clinical evidence of sacroiliitis"] is True
+
+
+def test_ac035_case_summary_is_empty_before_the_patient_is_scored(db: Session) -> None:
+    _add_patient(db, "PT-UNSCORED")
+    _add_intake(db, "PT-UNSCORED")
+
+    assert get_case_summary(db, "PT-UNSCORED") is None
+    assert get_criteria_results(db, "PT-UNSCORED") == []
 
 
 def test_ac067_trigger_score_on_an_unknown_patient_is_rejected(db: Session) -> None:
@@ -90,14 +145,19 @@ def test_ac067_trigger_score_on_an_unknown_patient_is_rejected(db: Session) -> N
     assert excinfo.value.status_code == patient_not_found().status_code
 
 
-def test_ac067_rescoring_replaces_rather_than_duplicates_the_score_row(db: Session) -> None:
+def test_ac034_rescoring_unchanged_data_gives_an_identical_tier(db: Session) -> None:
     _add_patient(db, "PT-2")
     _add_timeline_item(db, "PT-2", is_red_flag=True)
 
-    trigger_score(db, "PT-2")
-    trigger_score(db, "PT-2")
+    first = trigger_score(db, "PT-2")
+    first_tier = first.tier
+    second = trigger_score(db, "PT-2")
 
+    assert second.tier == first_tier
     assert db.query(Score).filter(Score.patient_id == "PT-2").count() == 1
+    assert db.query(CriteriaResult).filter(CriteriaResult.patient_id == "PT-2").count() == len(
+        scoring.CRITERIA
+    )
 
 
 def test_ac067_intake_answer_is_marked_patient_reported(db: Session) -> None:
@@ -236,6 +296,7 @@ def test_ac017_deleting_a_patient_removes_the_patient_and_their_records(db: Sess
     assert db.query(TimelineItem).filter(TimelineItem.patient_id == "PT-8").count() == 0
     assert db.query(FhirResource).filter(FhirResource.patient_id == "PT-8").count() == 0
     assert db.query(Score).filter(Score.patient_id == "PT-8").count() == 0
+    assert db.query(CriteriaResult).filter(CriteriaResult.patient_id == "PT-8").count() == 0
     assert db.query(Decision).filter(Decision.patient_id == "PT-8").count() == 0
     with pytest.raises(HTTPException) as excinfo:
         get_fhir_resource(db, "PT-8", "does-not-exist")

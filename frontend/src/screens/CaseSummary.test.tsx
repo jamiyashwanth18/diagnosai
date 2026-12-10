@@ -115,4 +115,62 @@ describe("CaseSummary", () => {
       params: { path: { patient_id: "hero-01", resource_id: "obs-4411" } },
     });
   });
+
+  it("[AC-033] shows the tier the rules-plus-model engine produced for the scored patient", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        tier: "Moderate",
+        reason: null,
+        criteria: [],
+        topEvidence: [],
+        suggestedWorkup: [],
+      }),
+    );
+    renderScreen();
+
+    expect(await screen.findByText("Moderate")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/patients/{patient_id}/case-summary", {
+      params: { path: { patient_id: "hero-01" } },
+    });
+  });
+
+  it("[AC-033] shows an error message when the risk tier fails to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+    renderScreen();
+
+    expect(
+      (await screen.findAllByText("Could not load the risk tier. Try again."))[0],
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-035] lists the ASAS/SPARTAN criteria that are met and missing", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        tier: "High",
+        reason: null,
+        criteria: [
+          { criterion: "Fictional ASAS criterion one", met: true },
+          { criterion: "Fictional ASAS criterion two", met: false },
+        ],
+        topEvidence: [],
+        suggestedWorkup: [],
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("ASAS / SPARTAN"));
+
+    expect(await screen.findByText("Fictional ASAS criterion one")).toBeInTheDocument();
+    expect(await screen.findByText("Fictional ASAS criterion two")).toBeInTheDocument();
+    const rows = (await screen.findAllByRole("row")).map((row) => row.textContent);
+    expect(
+      rows.some((text) => text?.includes("Fictional ASAS criterion one") && text?.includes("Met")),
+    ).toBe(true);
+    expect(
+      rows.some(
+        (text) => text?.includes("Fictional ASAS criterion two") && text?.includes("Missing"),
+      ),
+    ).toBe(true);
+  });
 });
