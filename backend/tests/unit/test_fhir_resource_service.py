@@ -24,6 +24,7 @@ from app.services import (
     list_fhir_resources,
     source_label,
     store_fhir_resource,
+    trigger_score,
 )
 
 
@@ -116,3 +117,103 @@ def test_ac014_list_fhir_resources_returns_every_stored_resource_for_the_patient
     resources = list_fhir_resources(db, "PT-1")
     assert len(resources) == 2
     assert {r.resource_type for r in resources} == {"Patient", "Encounter"}
+
+
+def test_ac022_resource_detail_matches_the_record_it_was_derived_from(db: Session) -> None:
+    _add_patient(db, "PT-1")
+    stored = store_fhir_resource(
+        db,
+        "PT-1",
+        "Observation",
+        SOURCE_RECORD,
+        {"resourceType": "Observation", "valueQuantity": {"value": 12, "unit": "mg/L"}},
+    )
+    detail = get_fhir_resource(db, "PT-1", stored.id)
+    assert detail.id == stored.id
+    assert detail.data["valueQuantity"]["value"] == 12
+    assert source_label(detail.source) == "Record"
+
+
+def test_ac022_a_resource_id_that_does_not_exist_for_the_patient_is_rejected(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-1")
+    _add_patient(db, "PT-2")
+    stored = store_fhir_resource(db, "PT-2", "Observation", SOURCE_RECORD, {})
+    with pytest.raises(HTTPException) as exc_info:
+        get_fhir_resource(db, "PT-1", stored.id)
+    assert exc_info.value.status_code == 404
+
+
+def test_ac022_resource_lookup_for_an_unknown_patient_is_rejected(db: Session) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        get_fhir_resource(db, "PT-missing", "some-resource-id")
+    assert exc_info.value.status_code == 404
+
+
+def test_ac022_a_resource_keeps_its_own_fhir_id_so_a_reference_to_it_resolves(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-1")
+    stored = store_fhir_resource(
+        db,
+        "PT-1",
+        "Observation",
+        SOURCE_RECORD,
+        {"resourceType": "Observation", "id": "R-5501"},
+    )
+    assert stored.id == "R-5501"
+    assert get_fhir_resource(db, "PT-1", "R-5501").id == "R-5501"
+
+
+def test_ac022_a_resource_with_no_id_of_its_own_still_gets_one(db: Session) -> None:
+    _add_patient(db, "PT-1")
+    stored = store_fhir_resource(db, "PT-1", "Procedure", SOURCE_INSURANCE_CLAIM, {})
+    assert stored.id
+    assert get_fhir_resource(db, "PT-1", stored.id).id == stored.id
+
+
+def test_ac021_an_elevated_crp_observation_is_cited_as_top_evidence_linked_to_it(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-1")
+    store_fhir_resource(
+        db,
+        "PT-1",
+        "Observation",
+        SOURCE_RECORD,
+        {
+            "resourceType": "Observation",
+            "id": "R-5501",
+            "code": {"text": "CRP"},
+            "effectiveDateTime": "2025-03-14",
+            "valueQuantity": {"value": 12, "unit": "mg/L"},
+        },
+    )
+    score = trigger_score(db, "PT-1")
+    evidence = next(
+        (item for item in score.top_evidence if item.get("source_id") == "R-5501"), None
+    )
+    assert evidence is not None
+    assert "CRP" in evidence["description"]
+    assert "12" in evidence["description"]
+    assert "14 Mar 2025" in evidence["description"]
+
+
+def test_ac021_a_normal_crp_value_is_not_cited_as_evidence(db: Session) -> None:
+    _add_patient(db, "PT-1")
+    store_fhir_resource(
+        db,
+        "PT-1",
+        "Observation",
+        SOURCE_RECORD,
+        {
+            "resourceType": "Observation",
+            "id": "R-6001",
+            "code": {"text": "CRP"},
+            "effectiveDateTime": "2025-03-14",
+            "valueQuantity": {"value": 3, "unit": "mg/L"},
+        },
+    )
+    score = trigger_score(db, "PT-1")
+    assert all(item.get("source_id") != "R-6001" for item in score.top_evidence)

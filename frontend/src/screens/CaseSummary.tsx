@@ -7,6 +7,7 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataTable, DataForm, DataList } from "@/blocks";
+import { api } from "@/api/client";
 
 const { Button, Badge, Tabs, Stat, Empty } = UI;
 
@@ -447,6 +448,7 @@ export default function Screen() {
   const [pending, setPending] = React.useState(null);
   const [scoring, setScoring] = React.useState("idle");
   const [fresh, setFresh] = React.useState(false);
+  const [resourceDetail, setResourceDetail] = React.useState(null);
   const timer = React.useRef(null);
 
   const c = CASES[idx];
@@ -470,6 +472,29 @@ export default function Screen() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [pending, open, outcomeOpen]);
+
+  // AC-022: opening an evidence item fetches the underlying source record it was derived
+  // from, straight from the resource endpoint, rather than trusting a cached description.
+  React.useEffect(() => {
+    if (!open) {
+      setResourceDetail(null);
+      return undefined;
+    }
+    const ev = c.evidence.find((item) => item.id === open);
+    if (!ev) return undefined;
+    let cancelled = false;
+    setResourceDetail({ status: "loading" });
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/resources/{resource_id}", {
+        params: { path: { patient_id: c.id, resource_id: ev.res.id } },
+      });
+      if (cancelled) return;
+      setResourceDetail(error || !data ? { status: "error" } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, c.id]);
 
   const go = (d) => {
     clearTimeout(timer.current);
@@ -554,21 +579,45 @@ export default function Screen() {
               <h4 className="text-[11px]" style={HEAD}>
                 Source record
               </h4>
-              <p className="mt-2 text-[14px] leading-6">“{e.res.snippet}”</p>
-              <dl
-                className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]"
-                style={{ fontVariantNumeric: "tabular-nums" }}
+              {!resourceDetail || resourceDetail.status === "loading" ? (
+                <p
+                  className="mt-2 text-[14px] leading-6"
+                  style={{ color: MUTED }}
+                  aria-live="polite"
+                >
+                  Loading the source record…
+                </p>
+              ) : resourceDetail.status === "error" ? (
+                <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                  Could not load the source record. Try again.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-2 text-[14px] leading-6">“{e.res.snippet}”</p>
+                  <dl
+                    className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]"
+                    style={{ fontVariantNumeric: "tabular-nums" }}
+                  >
+                    <dt style={{ color: MUTED }}>Resource</dt>
+                    <dd className="col-span-2">
+                      {resourceDetail.data.resourceType}, {resourceDetail.data.id}
+                    </dd>
+                    <dt style={{ color: MUTED }}>Date</dt>
+                    <dd className="col-span-2">{e.res.date}</dd>
+                    <dt style={{ color: MUTED }}>Source origin</dt>
+                    <dd className="col-span-2">{resourceDetail.data.source}</dd>
+                  </dl>
+                </>
+              )}
+              <Button
+                className="mt-4"
+                variant="secondary"
+                onClick={() =>
+                  navigate("health-story", {
+                    state: { personaId: c.id, label: c.name, patientId: c.id },
+                  })
+                }
               >
-                <dt style={{ color: MUTED }}>Resource</dt>
-                <dd className="col-span-2">
-                  {e.res.type}, {e.res.id}
-                </dd>
-                <dt style={{ color: MUTED }}>Date</dt>
-                <dd className="col-span-2">{e.res.date}</dd>
-                <dt style={{ color: MUTED }}>Source origin</dt>
-                <dd className="col-span-2">{e.res.origin}</dd>
-              </dl>
-              <Button className="mt-4" variant="secondary" onClick={() => navigate("health-story")}>
                 <FileText size={14} aria-hidden="true" /> Open in the timeline
               </Button>
             </div>

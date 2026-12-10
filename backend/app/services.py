@@ -225,6 +225,7 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         )
     ).all()
     extracted_signals = extract_signals(db, patient.id)
+    resource_evidence = _elevated_lab_evidence(list_fhir_resources(db, patient.id))
     tier = _tier_for(len(red_flags))
     reason = (
         f"{len(red_flags)} red-flag finding(s) on the timeline support a {tier.lower()} tier."
@@ -232,6 +233,7 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         else "No red-flag findings were found on the timeline."
     )
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
+    top_evidence.extend(resource_evidence)
     top_evidence.extend(
         {"description": signal.description, "source_id": signal.fhir_resource_id}
         for signal in extracted_signals
@@ -345,6 +347,39 @@ def record_intake_submission(
             "bodyMap": body_map,
         },
     )
+
+
+# A CRP reading at or above this level is read as an elevated, inflammation-supporting
+# result (common assay normal range tops out under this), rather than every CRP value
+# being cited as top evidence (AC-021).
+_CRP_ELEVATED_MG_PER_L = 10.0
+
+
+def _elevated_lab_evidence(resources: list[FhirResource]) -> list[dict]:
+    """Elevated CRP lab results among a patient's stored resources, cited as top
+    evidence linked back to the exact resource they came from (AC-021), so opening
+    that reference resolves to the same timeline item and source record (AC-022).
+    """
+    evidence: list[dict] = []
+    for resource in resources:
+        if resource.resource_type != "Observation":
+            continue
+        data = resource.data if isinstance(resource.data, dict) else {}
+        code = data.get("code")
+        label = code.get("text") if isinstance(code, dict) else None
+        if not isinstance(label, str) or "crp" not in label.lower():
+            continue
+        quantity = data.get("valueQuantity")
+        value = quantity.get("value") if isinstance(quantity, dict) else None
+        if not isinstance(value, int | float) or value < _CRP_ELEVATED_MG_PER_L:
+            continue
+        unit = quantity.get("unit") if isinstance(quantity, dict) else None
+        date = _resource_clinical_date(resource) or resource.created_at
+        value_text = f"{value:g}"
+        date_text = f"{date.day} {date.strftime('%b %Y')}"
+        description = f"Elevated {label} ({value_text} {unit}) on {date_text}".strip()
+        evidence.append({"description": description, "source_id": resource.id})
+    return evidence
 
 
 def _fhir_resource_summary(resource: FhirResource) -> str:
@@ -579,8 +614,13 @@ def store_fhir_resource(
     get_patient_or_404(db, patient_id)
     if resource_type not in SUPPORTED_RESOURCE_TYPES:
         raise unsupported_resource_type()
+    # A resource ingested from a FHIR bundle keeps its own FHIR `id` so a timeline item
+    # derived from it, and the evidence that cites it, resolve back to the exact same
+    # record (AC-021, AC-022); anything without one (a claims row, an intake answer)
+    # gets a generated id instead.
+    own_id = data.get("id") if isinstance(data, dict) else None
     resource = FhirResource(
-        id=str(uuid4()),
+        id=own_id if isinstance(own_id, str) and own_id else str(uuid4()),
         patient_id=patient_id,
         resource_type=resource_type,
         source=source,
