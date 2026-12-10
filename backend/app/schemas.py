@@ -6,6 +6,7 @@ so its JSON uses camelCase names (app/api_model.py).
 """
 
 from datetime import datetime
+from typing import Literal
 
 from app.api_model import ApiModel
 
@@ -135,13 +136,19 @@ class WorklistResponse(ApiModel):
     total: int
 
 
+DecisionValue = Literal["agree", "disagree", "need_more_info"]
+"""The only decision values a clinician may record (AC-058): agree, disagree or need
+more info. Any other value is rejected by request validation before it reaches the
+service layer."""
+
+
 class DecisionRequest(ApiModel):
-    decision: str
+    decision: DecisionValue
     reason: str
 
 
 class DecisionResponse(ApiModel):
-    decision: str | None = None
+    decision: DecisionValue | None = None
     reason: str | None = None
     created_at: datetime | None = None
 

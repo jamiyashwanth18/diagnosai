@@ -461,6 +461,78 @@ describe("CaseSummary", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-059] shows the earlier decision and reason recorded against the case on reopen", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/decision") {
+        return apiOk({
+          decision: "need_more_info",
+          reason: "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
+          createdAt: "2026-12-04T11:20:00Z",
+        });
+      }
+      return apiOk({} as never);
+    });
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+
+    expect(await screen.findByText("Need more info")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-058] recording a decision with a reason stores it against the case", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        decision: "disagree",
+        reason: "The imaging does not show sacroiliitis to me.",
+        createdAt: "2026-12-10T09:00:00Z",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.selectOptions(await screen.findByLabelText("Your decision *"), "Disagree");
+    await user.type(
+      screen.getByLabelText("Reason *"),
+      "The imaging does not show sacroiliitis to me.",
+    );
+    await user.click(screen.getByText("Record decision"));
+
+    expect(api.POST).toHaveBeenCalledWith("/patients/{patient_id}/decision", {
+      params: { path: { patient_id: "hero-01" } },
+      body: { decision: "disagree", reason: "The imaging does not show sacroiliitis to me." },
+    });
+    expect(await screen.findByText("Disagree")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The imaging does not show sacroiliitis to me."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-058] shows an error message when the decision cannot be recorded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError({ detail: "A reason is required to record this decision." }, 400),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.selectOptions(await screen.findByLabelText("Your decision *"), "Agree");
+    await user.type(screen.getByLabelText("Reason *"), "Looks consistent with the pattern.");
+    await user.click(screen.getByText("Record decision"));
+
+    expect(
+      await screen.findByText("A reason is required to record this decision."),
+    ).toBeInTheDocument();
+  });
+
   it("[AC-031] resolving a shared token reaches the case summary for that persona", async () => {
     vi.mocked(api.GET).mockResolvedValue(
       apiOk({

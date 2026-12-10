@@ -260,7 +260,13 @@ def delete_patient_endpoint(
     )
 
 
-@router.post("/{patient_id}/decision")
+@router.post(
+    "/{patient_id}/decision",
+    responses={
+        400: {"description": "A reason is required to record this decision."},
+        404: {"description": "No patient was found with that id."},
+    },
+)
 def submit_decision(
     patient_id: str, body: DecisionRequest, db: Annotated[Session, Depends(get_db)]
 ) -> DecisionResponse:
@@ -268,7 +274,10 @@ def submit_decision(
     return DecisionResponse(decision=row.decision, reason=row.reason, created_at=row.created_at)
 
 
-@router.get("/{patient_id}/decision")
+@router.get(
+    "/{patient_id}/decision",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def read_decision(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> DecisionResponse:
     row = get_decision(db, patient_id)
     if row is None:

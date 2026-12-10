@@ -451,15 +451,18 @@ export interface components {
         };
         /** DecisionRequest */
         DecisionRequest: {
-            /** Decision */
-            decision: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "agree" | "disagree" | "need_more_info";
             /** Reason */
             reason: string;
         };
         /** DecisionResponse */
         DecisionResponse: {
             /** Decision */
-            decision?: string | null;
+            decision?: ("agree" | "disagree" | "need_more_info") | null;
             /** Reason */
             reason?: string | null;
             /** Createdat */
@@ -1280,6 +1283,13 @@ export interface operations {
                     "application/json": components["schemas"]["DecisionResponse"];
                 };
             };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1314,6 +1324,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DecisionResponse"];
                 };
+            };
+            /** @description A reason is required to record this decision. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

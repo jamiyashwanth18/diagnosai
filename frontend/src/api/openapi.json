@@ -599,6 +599,12 @@
               }
             }
           },
+          "400": {
+            "description": "A reason is required to record this decision."
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -643,6 +649,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No patient was found with that id."
           },
           "422": {
             "description": "Validation Error",
@@ -1191,6 +1200,11 @@
         "properties": {
           "decision": {
             "type": "string",
+            "enum": [
+              "agree",
+              "disagree",
+              "need_more_info"
+            ],
             "title": "Decision"
           },
           "reason": {
@@ -1210,7 +1224,12 @@
           "decision": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "agree",
+                  "disagree",
+                  "need_more_info"
+                ]
               },
               {
                 "type": "null"
