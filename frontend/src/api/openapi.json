@@ -982,6 +982,32 @@
         }
       }
     },
+    "/cohort/metrics": {
+      "get": {
+        "tags": [
+          "Cohort"
+        ],
+        "summary": "Cohort Metrics",
+        "operationId": "cohort_metrics_cohort_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CohortMetricsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1112,6 +1138,28 @@
         "type": "object",
         "title": "CaseSummaryResponse",
         "description": "The one-page case summary (US-022): the top card's tier and top evidence,\nlinked to source (AC-054), plus evidence for/against, named conflicting labels\nand the ASAS/SPARTAN criteria met/missing, one click away (AC-055)."
+      },
+      "CohortMetricsResponse": {
+        "properties": {
+          "cohortId": {
+            "type": "string",
+            "title": "Cohortid"
+          },
+          "leadTime": {
+            "$ref": "#/components/schemas/LeadTimeMetricsOut"
+          },
+          "flagTraceability": {
+            "$ref": "#/components/schemas/FlagTraceabilityMetricsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cohortId",
+          "leadTime",
+          "flagTraceability"
+        ],
+        "title": "CohortMetricsResponse",
+        "description": "The lead-time and flag-traceability metrics seen when opening the metrics\nview, computed over the scored labeled metrics cohort (AC-066)."
       },
       "ConflictingLabelOut": {
         "properties": {
@@ -1329,6 +1377,30 @@
         "title": "FhirResourceOut",
         "description": "A stored canonical FHIR R4 resource, with the source tag it was read back with."
       },
+      "FlagTraceabilityMetricsOut": {
+        "properties": {
+          "flaggedCount": {
+            "type": "integer",
+            "title": "Flaggedcount"
+          },
+          "traceableFlagCount": {
+            "type": "integer",
+            "title": "Traceableflagcount"
+          },
+          "traceableFlagRate": {
+            "type": "number",
+            "title": "Traceableflagrate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flaggedCount",
+          "traceableFlagCount",
+          "traceableFlagRate"
+        ],
+        "title": "FlagTraceabilityMetricsOut",
+        "description": "Flag-traceability metrics computed over the scored labeled cohort (AC-066): how\nmany flags trace back to a specific source record (AC-038, NFR-012)."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1439,6 +1511,30 @@
           "personas"
         ],
         "title": "InvitePersonasResponse"
+      },
+      "LeadTimeMetricsOut": {
+        "properties": {
+          "cohortSize": {
+            "type": "integer",
+            "title": "Cohortsize"
+          },
+          "averageLeadTimeDays": {
+            "type": "number",
+            "title": "Averageleadtimedays"
+          },
+          "medianLeadTimeDays": {
+            "type": "number",
+            "title": "Medianleadtimedays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cohortSize",
+          "averageLeadTimeDays",
+          "medianLeadTimeDays"
+        ],
+        "title": "LeadTimeMetricsOut",
+        "description": "Lead-time metrics computed over the scored labeled cohort (AC-066): how long,\non average, scoring takes to flag a true axSpA case ahead of its historical\ndiagnosis date."
       },
       "LoginRequest": {
         "properties": {

@@ -253,3 +253,41 @@ describe("Console patient management", () => {
     expect(screen.getAllByText("hero-08").length).toBeGreaterThan(0);
   });
 });
+
+describe("Console cohort metrics panel", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+  });
+
+  it("[AC-066] shows lead-time and flag-traceability metrics computed over the cohort", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        cohortId: "metrics-cohort",
+        leadTime: { cohortSize: 212, averageLeadTimeDays: 790, medianLeadTimeDays: 780 },
+        flagTraceability: { flaggedCount: 88, traceableFlagCount: 80, traceableFlagRate: 0.909 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    await waitFor(() => expect(api.GET).toHaveBeenCalledWith("/cohort/metrics"));
+    expect(await screen.findByText("212")).toBeInTheDocument();
+    expect(screen.getByText("790 days")).toBeInTheDocument();
+    expect(screen.getByText("780 days")).toBeInTheDocument();
+    expect(screen.getByText("88")).toBeInTheDocument();
+    expect(screen.getByText("80")).toBeInTheDocument();
+    expect(screen.getByText("91%")).toBeInTheDocument();
+  });
+
+  it("[AC-066] shows the error state when the cohort metrics fail to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "nope" }, 500));
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(await screen.findByText("Cohort metrics did not load.")).toBeInTheDocument();
+  });
+});

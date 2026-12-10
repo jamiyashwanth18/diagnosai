@@ -85,21 +85,6 @@ const REPLAY = {
   },
 };
 
-const METRICS_A = {
-  stamp: "9 Dec 2026, 14:20",
-  scored: "212",
-  lead: "26 months",
-  traced: "428 of 428",
-  caught: "74 of 88",
-};
-const METRICS_B = {
-  stamp: "just now",
-  scored: "214",
-  lead: "27 months",
-  traced: "431 of 431",
-  caught: "75 of 89",
-};
-
 const PACKS = [
   {
     id: "axspa-1-4",
@@ -188,8 +173,8 @@ export default function Screen() {
   const [packs, setPacks] = React.useState(PACKS);
   const [credential, setCredential] = React.useState(null);
   const [replayId, setReplayId] = React.useState("hero-01");
-  const [metrics, setMetrics] = React.useState(METRICS_A);
-  const [metricsState, setMetricsState] = React.useState("ready");
+  const [metrics, setMetrics] = React.useState(null);
+  const [metricsState, setMetricsState] = React.useState("loading");
 
   const jobId = job ? job.id : null;
   const jobStatus = job ? job.status : null;
@@ -212,14 +197,26 @@ export default function Screen() {
     };
   }, [jobId, jobStatus]);
 
+  // AC-066: lead-time and flag-traceability metrics computed over the scored labeled
+  // cohort, fetched when the metrics view (the Demo tab) is opened.
   React.useEffect(() => {
-    if (metricsState !== "computing") return;
-    const t = setTimeout(() => {
-      setMetrics(METRICS_B);
+    if (tab !== "demo") return undefined;
+    let cancelled = false;
+    setMetricsState("loading");
+    (async () => {
+      const { data, error } = await api.GET("/cohort/metrics");
+      if (cancelled) return;
+      if (error || !data) {
+        setMetricsState("error");
+        return;
+      }
+      setMetrics(data);
       setMetricsState("ready");
-    }, 1200);
-    return () => clearTimeout(t);
-  }, [metricsState]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
 
   React.useEffect(() => {
     if (!selectedId) return;
@@ -874,69 +871,84 @@ export default function Screen() {
             </Frame>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <Head as="h2" className="text-lg font-semibold">
-                Cohort metrics
-              </Head>
-              <p
-                className="mt-2 text-sm"
-                style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
-              >
-                {metricsState === "computing"
-                  ? "Scoring the labelled cohort again."
-                  : "Computed " + metrics.stamp + " from the last full scoring run."}
-              </p>
-            </div>
-            <Button
-              className={focus}
-              style={ghostBtn}
-              disabled={metricsState === "computing"}
-              onClick={() => setMetricsState("computing")}
+          <div className="mt-10">
+            <Head as="h2" className="text-lg font-semibold">
+              Cohort metrics
+            </Head>
+            <p className="mt-2 text-sm" style={{ color: brand.neutralColor }}>
+              Lead-time and flag-traceability metrics computed over the scored labeled cohort.
+            </p>
+          </div>
+          {metricsState === "loading" && (
+            <div
+              className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              style={{ fontVariantNumeric: "tabular-nums" }}
             >
-              {metricsState === "computing" ? "Recomputing" : "Recompute over cohort"}
-            </Button>
-          </div>
-          <div
-            className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {metricsState === "computing"
-              ? [0, 1, 2, 3].map((i) => (
-                  <Frame key={i} className="p-4">
-                    <div
-                      className="h-4 w-24"
-                      style={{ backgroundColor: brand.accentColor, opacity: 0.35 }}
-                    />
-                    <div
-                      className="mt-3 h-7 w-16"
-                      style={{ backgroundColor: brand.neutralColor, opacity: 0.25 }}
-                    />
-                  </Frame>
-                ))
-              : [
-                  { label: "Cohort patients scored", value: metrics.scored, hint: "labelled set" },
-                  {
-                    label: "Median lead time gained",
-                    value: metrics.lead,
-                    hint: "flag to simulated diagnosis",
-                  },
-                  {
-                    label: "Flags linked to source",
-                    value: metrics.traced,
-                    hint: "every flag traced",
-                  },
-                  {
-                    label: "Labelled positives flagged",
-                    value: metrics.caught,
-                    hint: "High or Moderate",
-                  },
-                ].map((m) => (
-                  <Frame key={m.label} className="p-4">
-                    <Stat label={m.label} value={m.value} hint={m.hint} />
-                  </Frame>
-                ))}
-          </div>
+              {[0, 1, 2].map((i) => (
+                <Frame key={i} className="p-4">
+                  <div
+                    className="h-4 w-24"
+                    style={{ backgroundColor: brand.accentColor, opacity: 0.35 }}
+                  />
+                  <div
+                    className="mt-3 h-7 w-16"
+                    style={{ backgroundColor: brand.neutralColor, opacity: 0.25 }}
+                  />
+                </Frame>
+              ))}
+            </div>
+          )}
+          {metricsState === "error" && (
+            <Frame className="dc-in mt-5 p-4">
+              <p className="flex items-center gap-2 text-sm">
+                <AlertCircle size={16} aria-hidden="true" />
+                Cohort metrics did not load.
+              </p>
+            </Frame>
+          )}
+          {metricsState === "ready" && metrics && (
+            <div
+              className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {[
+                {
+                  label: "Cohort patients scored",
+                  value: String(metrics.leadTime.cohortSize),
+                  hint: "labelled set",
+                },
+                {
+                  label: "Average lead time",
+                  value: metrics.leadTime.averageLeadTimeDays + " days",
+                  hint: "flag to historical diagnosis",
+                },
+                {
+                  label: "Median lead time",
+                  value: metrics.leadTime.medianLeadTimeDays + " days",
+                  hint: "flag to historical diagnosis",
+                },
+                {
+                  label: "Flags raised",
+                  value: String(metrics.flagTraceability.flaggedCount),
+                  hint: "over the cohort",
+                },
+                {
+                  label: "Flags traced to source",
+                  value: String(metrics.flagTraceability.traceableFlagCount),
+                  hint: "every flag linked to a record",
+                },
+                {
+                  label: "Traceable flag rate",
+                  value: Math.round(metrics.flagTraceability.traceableFlagRate * 100) + "%",
+                  hint: "of flags raised",
+                },
+              ].map((m) => (
+                <Frame key={m.label} className="p-4">
+                  <Stat label={m.label} value={m.value} hint={m.hint} />
+                </Frame>
+              ))}
+            </div>
+          )}
           <div className="mt-6">
             <Button className={focus} style={primaryBtn} onClick={() => navigate("worklist")}>
               Open the clinician worklist

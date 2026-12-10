@@ -233,6 +233,37 @@ class SharedCaseResponse(CaseSummaryResponse):
     persona_id: str
 
 
+class LeadTimeMetricsOut(ApiModel):
+    """Lead-time metrics computed over the scored labeled cohort (AC-066): how long,
+    on average, scoring takes to flag a true axSpA case ahead of its historical
+    diagnosis date.
+    """
+
+    cohort_size: int
+    average_lead_time_days: float
+    median_lead_time_days: float
+
+
+class FlagTraceabilityMetricsOut(ApiModel):
+    """Flag-traceability metrics computed over the scored labeled cohort (AC-066): how
+    many flags trace back to a specific source record (AC-038, NFR-012).
+    """
+
+    flagged_count: int
+    traceable_flag_count: int
+    traceable_flag_rate: float
+
+
+class CohortMetricsResponse(ApiModel):
+    """The lead-time and flag-traceability metrics seen when opening the metrics
+    view, computed over the scored labeled metrics cohort (AC-066).
+    """
+
+    cohort_id: str
+    lead_time: LeadTimeMetricsOut
+    flag_traceability: FlagTraceabilityMetricsOut
+
+
 class UserCreate(ApiModel):
     email: str
     role: str

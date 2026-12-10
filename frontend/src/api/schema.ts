@@ -331,6 +331,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cohort/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cohort Metrics */
+        get: operations["cohort_metrics_cohort_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -411,6 +428,17 @@ export interface components {
              * @default []
              */
             suggestedWorkup: components["schemas"]["WorkupItemOut"][];
+        };
+        /**
+         * CohortMetricsResponse
+         * @description The lead-time and flag-traceability metrics seen when opening the metrics
+         *     view, computed over the scored labeled metrics cohort (AC-066).
+         */
+        CohortMetricsResponse: {
+            /** Cohortid */
+            cohortId: string;
+            leadTime: components["schemas"]["LeadTimeMetricsOut"];
+            flagTraceability: components["schemas"]["FlagTraceabilityMetricsOut"];
         };
         /**
          * ConflictingLabelOut
@@ -500,6 +528,19 @@ export interface components {
              */
             createdAt: string;
         };
+        /**
+         * FlagTraceabilityMetricsOut
+         * @description Flag-traceability metrics computed over the scored labeled cohort (AC-066): how
+         *     many flags trace back to a specific source record (AC-038, NFR-012).
+         */
+        FlagTraceabilityMetricsOut: {
+            /** Flaggedcount */
+            flaggedCount: number;
+            /** Traceableflagcount */
+            traceableFlagCount: number;
+            /** Traceableflagrate */
+            traceableFlagRate: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -547,6 +588,20 @@ export interface components {
         InvitePersonasResponse: {
             /** Personas */
             personas: components["schemas"]["PersonaOut"][];
+        };
+        /**
+         * LeadTimeMetricsOut
+         * @description Lead-time metrics computed over the scored labeled cohort (AC-066): how long,
+         *     on average, scoring takes to flag a true axSpA case ahead of its historical
+         *     diagnosis date.
+         */
+        LeadTimeMetricsOut: {
+            /** Cohortsize */
+            cohortSize: number;
+            /** Averageleadtimedays */
+            averageLeadTimeDays: number;
+            /** Medianleadtimedays */
+            medianLeadTimeDays: number;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1588,6 +1643,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cohort_metrics_cohort_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CohortMetricsResponse"];
                 };
             };
         };

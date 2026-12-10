@@ -1549,3 +1549,88 @@ def resolve_share_token(db: Session, token: str) -> ShareLink:
     if link is None:
         raise share_token_not_found()
     return link
+
+
+# The labeled metrics cohort has no separate cohort table of its own: it is simply
+# every patient ingested with a supplied label (AC-011), so this names the view over
+# that set rather than a row anywhere.
+LABELED_METRICS_COHORT_ID = "labeled-metrics-cohort"
+
+
+def _patient_lead_time_days(db: Session, patient: Patient, score: Score) -> float | None:
+    """How many days the score's supporting evidence predates this patient's latest
+    reachable clinical record (AC-066): a proxy, over synthetic data, for how far ahead
+    of a historical diagnosis date the flag would have landed. None when there is no
+    reachable record to measure from, or none of the flag's evidence traces to one.
+    """
+    resources = list(db.scalars(select(FhirResource).where(FhirResource.patient_id == patient.id)))
+    if not resources:
+        return None
+    resource_dates = {
+        resource.id: _ensure_utc(_resource_clinical_date(resource) or resource.created_at)
+        for resource in resources
+    }
+    latest_date = max(resource_dates.values())
+    evidence_dates = [
+        resource_dates[item["source_id"]]
+        for item in score.evidence_for
+        if item.get("source_id") in resource_dates
+    ]
+    if not evidence_dates:
+        return None
+    return (latest_date - min(evidence_dates)).total_seconds() / 86400
+
+
+def get_cohort_metrics(db: Session) -> dict:
+    """Lead-time and flag-traceability metrics computed over the scored labeled
+    metrics cohort (AC-066): how far ahead of a historical diagnosis date a correctly
+    flagged true-positive case is caught, and how many raised flags trace back to a
+    specific source record (AC-038, NFR-012).
+    """
+    cohort_patients = list(db.scalars(select(Patient).where(Patient.label.isnot(None))).all())
+    scores_by_patient = {
+        score.patient_id: score
+        for score in db.scalars(
+            select(Score).where(Score.patient_id.in_([patient.id for patient in cohort_patients]))
+        ).all()
+    }
+
+    lead_times: list[float] = []
+    flagged_count = 0
+    traceable_flag_count = 0
+    for patient in cohort_patients:
+        score = scores_by_patient.get(patient.id)
+        if score is None:
+            continue
+        for item in score.evidence_for + score.evidence_against:
+            flagged_count += 1
+            if item.get("source_id"):
+                traceable_flag_count += 1
+        if patient.label == "positive" and score.tier in ("High", "Moderate"):
+            lead_time = _patient_lead_time_days(db, patient, score)
+            if lead_time is not None:
+                lead_times.append(lead_time)
+
+    lead_times.sort()
+    average_lead_time = sum(lead_times) / len(lead_times) if lead_times else 0.0
+    if lead_times:
+        mid = len(lead_times) // 2
+        median_lead_time = (
+            lead_times[mid] if len(lead_times) % 2 else (lead_times[mid - 1] + lead_times[mid]) / 2
+        )
+    else:
+        median_lead_time = 0.0
+
+    return {
+        "cohort_id": LABELED_METRICS_COHORT_ID,
+        "lead_time": {
+            "cohort_size": len(cohort_patients),
+            "average_lead_time_days": average_lead_time,
+            "median_lead_time_days": median_lead_time,
+        },
+        "flag_traceability": {
+            "flagged_count": flagged_count,
+            "traceable_flag_count": traceable_flag_count,
+            "traceable_flag_rate": (traceable_flag_count / flagged_count if flagged_count else 0.0),
+        },
+    }
