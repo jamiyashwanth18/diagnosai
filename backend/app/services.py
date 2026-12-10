@@ -55,7 +55,8 @@ def configured_services() -> dict[str, bool]:
 
 
 # The suggested workup items shown for each tier the rules-plus-model engine can
-# produce (AC-033); an "Insufficient history" patient has nothing to suggest yet.
+# produce (AC-033); "Insufficient history" instead gets its own "what we need" list,
+# built per patient by _missing_data_needs from the ASAS/SPARTAN criteria left unmet.
 _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
     "High": [
         {
@@ -71,6 +72,47 @@ _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
     "Insufficient history": [],
 }
 
+# Named missing data behind each unmet ASAS/SPARTAN criterion (AC-042): shown as the
+# "what we need" list on an Insufficient history result, naming the specific data the
+# engine still needs rather than leaving the clinician with an empty workup list.
+_NEEDED_DATA_BY_CRITERION: dict[str, dict[str, str]] = {
+    "Inflammatory back pain": {
+        "item": "Symptom intake on stiffness and night pain",
+        "reason": "Neither intake question has been answered, so inflammatory back pain cannot be assessed.",
+    },
+    "Positive NSAID response": {
+        "item": "Symptom intake on NSAID response",
+        "reason": "The intake question on NSAID response is unanswered.",
+    },
+    "Family history of axSpA": {
+        "item": "Symptom intake on family history",
+        "reason": "The intake question on family history is unanswered.",
+    },
+    "Elevated inflammatory markers (CRP)": {
+        "item": "A CRP lab result",
+        "reason": "No CRP result is reachable on this patient's record.",
+    },
+    "Imaging or clinical evidence of sacroiliitis": {
+        "item": "A sacroiliac or lumbar imaging report",
+        "reason": "No imaging report or clinical finding of sacroiliitis is reachable.",
+    },
+    "Peripheral or extra-articular manifestation": {
+        "item": "Symptom intake body map",
+        "reason": "No body region has been marked on the intake body map.",
+    },
+}
+
+
+def _missing_data_needs(criteria_met: dict[str, bool]) -> list[dict[str, str]]:
+    """The "what we need" list for an Insufficient history result (AC-042): the named
+    missing data behind each ASAS/SPARTAN criterion the patient does not yet meet.
+    """
+    return [
+        _NEEDED_DATA_BY_CRITERION[name]
+        for name in scoring.CRITERIA
+        if not criteria_met.get(name, False)
+    ]
+
 
 def _has_sacroiliitis_evidence(
     red_flags: list[TimelineItem], extracted_signals: list[ExtractedSignal]
@@ -82,6 +124,30 @@ def _has_sacroiliitis_evidence(
     if red_flags:
         return True
     return any("sacroiliitis" in signal.description.lower() for signal in extracted_signals)
+
+
+# A keyword in a red-flag timeline finding's own wording to the other ASAS/SPARTAN
+# criterion it already evidences (AC-035): a patient whose history was entered
+# directly as red-flag clinical findings (never through intake, for example a patient
+# seeded with an existing merged clinical timeline) still has the criteria that
+# wording supports counted, the same way an intake answer or extracted signal does.
+_RED_FLAG_CRITERION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Inflammatory back pain": ("back pain", "stiffness"),
+    "Positive NSAID response": ("nsaid",),
+    "Family history of axSpA": ("family history",),
+    "Elevated inflammatory markers (CRP)": ("crp",),
+    "Peripheral or extra-articular manifestation": ("peripheral", "extra-articular"),
+}
+
+
+def _red_flag_criteria_met(red_flags: list[TimelineItem]) -> dict[str, bool]:
+    """Which of the non-sacroiliitis ASAS/SPARTAN criteria a patient's red-flag
+    timeline findings already evidence by their own wording (AC-035)."""
+    summaries = [item.summary.lower() for item in red_flags]
+    return {
+        criterion: any(keyword in summary for summary in summaries for keyword in keywords)
+        for criterion, keywords in _RED_FLAG_CRITERION_KEYWORDS.items()
+    }
 
 
 def _latest_intake(db: Session, patient_id: str) -> IntakeResponse | None:
@@ -261,6 +327,8 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         has_sacroiliitis_evidence=_has_sacroiliitis_evidence(red_flags, extracted_signals),
         has_elevated_crp=bool(resource_evidence),
     )
+    for criterion, met in _red_flag_criteria_met(red_flags).items():
+        criteria_met[criterion] = criteria_met[criterion] or met
     tier, reason = scoring.score_tier(criteria_met)
 
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
@@ -276,7 +344,11 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     score.tier = tier
     score.reason = reason
     score.top_evidence = top_evidence
-    score.suggested_workup = _WORKUP_BY_TIER[tier]
+    score.suggested_workup = (
+        _missing_data_needs(criteria_met)
+        if tier == "Insufficient history"
+        else _WORKUP_BY_TIER[tier]
+    )
     score.created_at = datetime.now(UTC)
     db.flush()
 
@@ -698,12 +770,22 @@ def get_worklist(
     insufficient_rows: list[dict[str, str]] = []
     for patient in db.scalars(select(Patient)).all():
         row = {"patient_id": patient.id, "history_link": f"/patients/{patient.id}/timeline"}
-        if patient.history_status == "insufficient":
+        score = db.get(Score, patient.id)
+        # A patient belongs under Insufficient history either from the static
+        # history_status flag (a seeded demo patient) or because the rules-plus-model
+        # engine itself scored them Insufficient history (AC-041): either way they are
+        # never shown under a ranked tier, and never under Low.
+        if patient.history_status == "insufficient" or (
+            score is not None and score.tier == "Insufficient history"
+        ):
             row["tier"] = "Insufficient history"
-            row["reason"] = "Not enough clinical history is on file to score this patient yet."
+            row["reason"] = (
+                score.reason
+                if score is not None and score.tier == "Insufficient history"
+                else "Not enough clinical history is on file to score this patient yet."
+            )
             insufficient_rows.append(row)
             continue
-        score = db.get(Score, patient.id)
         if score is None:
             continue
         row["tier"] = score.tier
