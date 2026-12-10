@@ -7,10 +7,46 @@ instead of silently falling back to hidden logic or producing a partial result.
 """
 
 import json
+from contextlib import contextmanager
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 _CREDENTIAL_ENV_VAR = "LLM_API_KEY"
+
+_BROKEN_NEW_CONDITION_PACK = {
+    # Modeled on the "new condition" configuration the unit tests for the generic
+    # condition-pack loader use (backend/tests/unit/test_condition_pack.py), minus the
+    # required "signals" section the precondition calls out.
+    "name": "demo-condition",
+    "criteria": [
+        {"name": "Elevated marker X", "weight": 0.6},
+        {"name": "Symptom Y reported", "weight": 0.4},
+    ],
+    "rules": {
+        "Elevated marker X": ["marker_x_elevated"],
+        "Symptom Y reported": ["symptom_y_positive"],
+    },
+    "thresholds": {"high": 0.5, "moderate": 0.25},
+    "scoring": {"min_criteria_met_to_score": 1},
+}
+
+
+@contextmanager
+def _supplied_broken_new_condition_pack():
+    """Drops `demo-condition-broken.json`, missing its required `signals` section, next
+    to the built-in packs (`app/conditions/packs/`), the way a newly supplied condition
+    pack configuration would land, then removes it again."""
+    import app.conditions.packs as packs_package
+
+    packs_dir = Path(packs_package.__file__).parent
+    broken_path = packs_dir / "demo-condition-broken.json"
+    broken_path.write_text(json.dumps(_BROKEN_NEW_CONDITION_PACK))
+    try:
+        yield broken_path
+    finally:
+        broken_path.unlink(missing_ok=True)
+
 
 _INTAKE_ANSWERS = {
     "stiffness": "Yes, worse after rest, inflammatory pattern",
@@ -169,11 +205,12 @@ def test_tc138_incomplete_new_condition_pack_configuration_fails_clearly(
 
     monkeypatch.setenv(_CREDENTIAL_ENV_VAR, "api-key-DEMO-123")
     monkeypatch.setattr("app.services._call_llm", _fake_call_llm)
-    score_response = auth_client.post(f"/patients/{patient_id}/score")
-    assert score_response.status_code == 202, score_response.text
-    job_id = score_response.json()["job_id"]
+    with _supplied_broken_new_condition_pack():
+        score_response = auth_client.post(f"/patients/{patient_id}/score")
+        assert score_response.status_code == 202, score_response.text
+        job_id = score_response.json()["jobId"]
 
-    status_response = auth_client.get(f"/ingest/{job_id}")
+        status_response = auth_client.get(f"/ingest/{job_id}")
     assert status_response.status_code == 200, status_response.text
     status_body = status_response.json()
     assert status_body["status"] == "failed"
