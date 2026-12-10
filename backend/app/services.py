@@ -884,6 +884,24 @@ def compute_timeline_gaps(entries: list[dict]) -> list[dict]:
 _TIER_RANK = {"High": 0, "Moderate": 1, "Low": 2}
 
 
+def _history_reachable(entries: list[dict]) -> str:
+    """How much history is reachable for a patient (AC-051): the span between the
+    earliest and latest timeline entry, plus how many distinct sources back it, e.g.
+    "9 years, 4 sources". Empty reachable history reads as its own, honest value.
+    """
+    if not entries:
+        return "No history reachable"
+    span_days = (entries[-1]["date"] - entries[0]["date"]).days
+    sources = {entry["source"] for entry in entries}
+    source_word = "source" if len(sources) == 1 else "sources"
+    years = span_days / 365.25
+    if years >= 1:
+        return f"{years:.0f} years, {len(sources)} {source_word}"
+    months = max(1, round(span_days / 30))
+    month_word = "month" if months == 1 else "months"
+    return f"{months} {month_word}, {len(sources)} {source_word}"
+
+
 def get_worklist(
     db: Session, page: int, page_size: int
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], int]:
@@ -891,7 +909,11 @@ def get_worklist(
     sufficient_rows: list[dict[str, str]] = []
     insufficient_rows: list[dict[str, str]] = []
     for patient in db.scalars(select(Patient)).all():
-        row = {"patient_id": patient.id, "history_link": f"/patients/{patient.id}/timeline"}
+        row = {
+            "patient_id": patient.id,
+            "history_link": f"/patients/{patient.id}/timeline",
+            "history_reachable": _history_reachable(get_timeline(db, patient.id)),
+        }
         score = db.get(Score, patient.id)
         # A patient belongs under Insufficient history either from the static
         # history_status flag (a seeded demo patient) or because the rules-plus-model

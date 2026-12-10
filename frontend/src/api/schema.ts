@@ -776,6 +776,11 @@ export interface components {
             reason: string;
             /** Historylink */
             historyLink: string;
+            /**
+             * Historyreachable
+             * @default
+             */
+            historyReachable: string;
         };
         /** WorkupItemOut */
         WorkupItemOut: {
@@ -1290,7 +1295,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
-                page_size?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;

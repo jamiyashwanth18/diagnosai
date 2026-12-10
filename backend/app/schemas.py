@@ -114,6 +114,9 @@ class WorklistRow(ApiModel):
     tier: str
     reason: str
     history_link: str
+    # How much history is reachable for this patient (AC-051), e.g. "9 years, 4 sources".
+    # Default kept until the worklist logic populates it per patient.
+    history_reachable: str = ""
 
 
 class WorklistResponse(ApiModel):

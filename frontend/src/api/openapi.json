@@ -682,7 +682,7 @@
             }
           },
           {
-            "name": "page_size",
+            "name": "pageSize",
             "in": "query",
             "required": false,
             "schema": {
@@ -690,7 +690,7 @@
               "maximum": 100,
               "minimum": 1,
               "default": 10,
-              "title": "Page Size"
+              "title": "Pagesize"
             }
           }
         ],
@@ -1945,6 +1945,11 @@
           "historyLink": {
             "type": "string",
             "title": "Historylink"
+          },
+          "historyReachable": {
+            "type": "string",
+            "title": "Historyreachable",
+            "default": ""
           }
         },
         "type": "object",
