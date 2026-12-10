@@ -666,6 +666,56 @@
         }
       }
     },
+    "/patients/{patient_id}/odyssey-replay": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Odyssey Replay",
+        "operationId": "odyssey_replay_patients__patient_id__odyssey_replay_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdysseyReplayResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/worklist": {
       "get": {
         "tags": [
@@ -1191,6 +1241,36 @@
         "title": "ConflictingLabelOut",
         "description": "A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that\nmay look like axSpA, named alongside why it may not fully explain the findings\n(AC-037), and linked to the specific source record it came from (AC-038)."
       },
+      "ConnectedFactOut": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "provider"
+        ],
+        "title": "ConnectedFactOut",
+        "description": "A fact the copilot surfaced as connected across providers that nobody had\nconnected before (AC-064), named with the provider it came from."
+      },
       "CriteriaResultOut": {
         "properties": {
           "criterion": {
@@ -1577,6 +1657,79 @@
         },
         "type": "object",
         "title": "LogoutResponse"
+      },
+      "OdysseyReplayResponse": {
+        "properties": {
+          "whatHappened": {
+            "items": {
+              "$ref": "#/components/schemas/OdysseyStepOut"
+            },
+            "type": "array",
+            "title": "Whathappened",
+            "default": []
+          },
+          "withCopilot": {
+            "items": {
+              "$ref": "#/components/schemas/OdysseyStepOut"
+            },
+            "type": "array",
+            "title": "Withcopilot",
+            "default": []
+          },
+          "leadTime": {
+            "type": "string",
+            "title": "Leadtime",
+            "default": ""
+          },
+          "connectedFacts": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedFactOut"
+            },
+            "type": "array",
+            "title": "Connectedfacts",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "OdysseyReplayResponse",
+        "description": "The side-by-side replay of 'what happened' versus 'with the copilot' for a\nscripted persona (AC-063), with the lead time gained and the cross-provider\nfacts nobody had connected before the copilot (AC-064)."
+      },
+      "OdysseyStepOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "OdysseyStepOut",
+        "description": "One step of the 'what happened' or 'with the copilot' odyssey story (AC-063)."
       },
       "PatientOut": {
         "properties": {

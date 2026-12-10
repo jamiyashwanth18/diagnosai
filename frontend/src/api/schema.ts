@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/odyssey-replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Odyssey Replay */
+        get: operations["odyssey_replay_patients__patient_id__odyssey_replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/worklist": {
         parameters: {
             query?: never;
@@ -455,6 +472,19 @@ export interface components {
             sourceId?: string | null;
         };
         /**
+         * ConnectedFactOut
+         * @description A fact the copilot surfaced as connected across providers that nobody had
+         *     connected before (AC-064), named with the provider it came from.
+         */
+        ConnectedFactOut: {
+            /** Description */
+            description: string;
+            /** Provider */
+            provider: string;
+            /** Sourceid */
+            sourceId?: string | null;
+        };
+        /**
          * CriteriaResultOut
          * @description One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
          *     whether it was met or missing (AC-035). `source_id` links this flag to the
@@ -622,6 +652,46 @@ export interface components {
              * @default true
              */
             revoked: boolean;
+        };
+        /**
+         * OdysseyReplayResponse
+         * @description The side-by-side replay of 'what happened' versus 'with the copilot' for a
+         *     scripted persona (AC-063), with the lead time gained and the cross-provider
+         *     facts nobody had connected before the copilot (AC-064).
+         */
+        OdysseyReplayResponse: {
+            /**
+             * Whathappened
+             * @default []
+             */
+            whatHappened: components["schemas"]["OdysseyStepOut"][];
+            /**
+             * Withcopilot
+             * @default []
+             */
+            withCopilot: components["schemas"]["OdysseyStepOut"][];
+            /**
+             * Leadtime
+             * @default
+             */
+            leadTime: string;
+            /**
+             * Connectedfacts
+             * @default []
+             */
+            connectedFacts: components["schemas"]["ConnectedFactOut"][];
+        };
+        /**
+         * OdysseyStepOut
+         * @description One step of the 'what happened' or 'with the copilot' odyssey story (AC-063).
+         */
+        OdysseyStepOut: {
+            /** Date */
+            date?: string | null;
+            /** Description */
+            description: string;
+            /** Source */
+            source?: string | null;
         };
         /** PatientOut */
         PatientOut: {
@@ -1386,6 +1456,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    odyssey_replay_patients__patient_id__odyssey_replay_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdysseyReplayResponse"];
+                };
             };
             /** @description No patient was found with that id. */
             404: {

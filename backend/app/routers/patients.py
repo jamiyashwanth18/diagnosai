@@ -17,6 +17,7 @@ from app.routers import protected_router
 from app.schemas import (
     CaseSummaryResponse,
     ConflictingLabelOut,
+    ConnectedFactOut,
     CriteriaResultOut,
     DecisionRequest,
     DecisionResponse,
@@ -24,6 +25,8 @@ from app.schemas import (
     FhirResourceOut,
     IntakeSubmitRequest,
     IntakeSubmitResponse,
+    OdysseyReplayResponse,
+    OdysseyStepOut,
     ScoreTriggerResponse,
     StubResponse,
     TimelineGapOut,
@@ -37,6 +40,7 @@ from app.services import (
     get_criteria_results,
     get_decision,
     get_fhir_resource,
+    get_odyssey_replay,
     get_timeline,
     get_visit_prep,
     list_patients,
@@ -283,3 +287,19 @@ def read_decision(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> D
     if row is None:
         return DecisionResponse()
     return DecisionResponse(decision=row.decision, reason=row.reason, created_at=row.created_at)
+
+
+@router.get(
+    "/{patient_id}/odyssey-replay",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def odyssey_replay(
+    patient_id: str, db: Annotated[Session, Depends(get_db)]
+) -> OdysseyReplayResponse:
+    replay = get_odyssey_replay(db, patient_id)
+    return OdysseyReplayResponse(
+        what_happened=[OdysseyStepOut(**step) for step in replay["what_happened"]],
+        with_copilot=[OdysseyStepOut(**step) for step in replay["with_copilot"]],
+        lead_time=replay["lead_time"],
+        connected_facts=[ConnectedFactOut(**fact) for fact in replay["connected_facts"]],
+    )

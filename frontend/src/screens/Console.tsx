@@ -27,64 +27,6 @@ const COLUMNS = [
   { key: "label", label: "Label" },
 ];
 
-const REPLAY = {
-  "hero-01": {
-    name: "Marcus Bell",
-    lead: "2 years 7 months",
-    actual: [
-      "Mar 2019. Urgent care, Kalamazoo: back strain, rest and ibuprofen",
-      "Nov 2021. Eight physiotherapy visits, no imaging ordered",
-      "Oct 2024. Rheumatology referral, axSpA confirmed",
-    ],
-    copilot: [
-      "Mar 2022. Flagged High: night pain waking him, clear NSAID response",
-      "Mar 2022. Suggested workup: HLA-B27, CRP, SI-joint MRI",
-      "Jun 2022. Simulated confirmation window opens",
-    ],
-    missed: [
-      "Two emergency visits for back pain 14 months apart, in two health systems",
-      "An HLA-B27 result sitting in a 2020 claim, never read beside the physio course",
-      "Morning stiffness over 45 minutes written twice in nurse triage notes",
-    ],
-  },
-  "hero-02": {
-    name: "Priya Raghunathan",
-    lead: "1 year 9 months",
-    actual: [
-      "Jun 2021. Fibromyalgia recorded after a 12-minute visit",
-      "Feb 2023. Second opinion, same label repeated",
-      "Nov 2024. Inflammatory back pain finally queried",
-    ],
-    copilot: [
-      "May 2023. Flagged Moderate, fibromyalgia named as the conflicting label",
-      "May 2023. Suggested workup: CRP, ESR, HLA-B27",
-      "Aug 2023. Simulated confirmation window opens",
-    ],
-    missed: [
-      "Alternating buttock pain described in three separate notes",
-      "A 2022 psoriasis code in a dermatology claim from another network",
-    ],
-  },
-  "hero-04": {
-    name: "Tomas Herrera",
-    lead: "2 years 2 months",
-    actual: [
-      "Apr 2022. Acute anterior uveitis treated by ophthalmology, no onward referral",
-      "Sep 2023. Recurrent uveitis, same clinic, same plan",
-      "Dec 2025. Back pain brought to a new primary care clinician",
-    ],
-    copilot: [
-      "Oct 2023. Flagged after intake, uveitis cited as top evidence",
-      "Oct 2023. Suggested workup: HLA-B27, SI-joint MRI, rheumatology referral",
-      "Jan 2024. Simulated confirmation window opens",
-    ],
-    missed: [
-      "Two uveitis episodes 17 months apart, never linked to the back pain notes",
-      "NSAID response recorded by a pharmacy claim, not by any clinician",
-    ],
-  },
-};
-
 const PACKS = [
   {
     id: "axspa-1-4",
@@ -172,7 +114,9 @@ export default function Screen() {
   const [ingestError, setIngestError] = React.useState("");
   const [packs, setPacks] = React.useState(PACKS);
   const [credential, setCredential] = React.useState(null);
-  const [replayId, setReplayId] = React.useState("hero-01");
+  const [replayPatientId, setReplayPatientId] = React.useState("");
+  const [replay, setReplay] = React.useState(null);
+  const [replayState, setReplayState] = React.useState("idle");
   const [metrics, setMetrics] = React.useState(null);
   const [metricsState, setMetricsState] = React.useState("loading");
 
@@ -230,9 +174,10 @@ export default function Screen() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId]);
 
-  // AC-015: list the ingested patients with persona identifier and label where present.
+  // AC-015/AC-063: list the ingested patients with persona identifier and label where
+  // present; the demo tab's replay picker also needs this list.
   React.useEffect(() => {
-    if (tab !== "patients") return undefined;
+    if (tab !== "patients" && tab !== "demo") return undefined;
     let cancelled = false;
     setPatientsState("loading");
     (async () => {
@@ -242,7 +187,7 @@ export default function Screen() {
         setPatientsState("error");
         return;
       }
-      setPatients(data.patients);
+      setPatients(data.patients || []);
       setPatientsState("ready");
     })();
     return () => {
@@ -271,6 +216,34 @@ export default function Screen() {
       cancelled = true;
     };
   }, [selectedId]);
+
+  // AC-063: default the replay picker to the first loaded patient once the list is in.
+  React.useEffect(() => {
+    if (tab !== "demo" || patientsState !== "ready" || replayPatientId) return;
+    if (patients.length > 0) setReplayPatientId(patients[0].id);
+  }, [tab, patientsState, patients, replayPatientId]);
+
+  // AC-063/AC-064: load the side-by-side odyssey replay for the selected patient.
+  React.useEffect(() => {
+    if (!replayPatientId) return undefined;
+    let cancelled = false;
+    setReplayState("loading");
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/odyssey-replay", {
+        params: { path: { patient_id: replayPatientId } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setReplayState("error");
+        return;
+      }
+      setReplay(data);
+      setReplayState("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [replayPatientId]);
 
   const selected = patients.find((p) => p.id === selectedId) || null;
   const rows = patients.map((p) => ({ id: p.id, identifier: p.personaId || p.id, label: p.label }));
@@ -776,100 +749,124 @@ export default function Screen() {
           <Head as="h2" className="text-lg font-semibold">
             Odyssey replay
           </Head>
-          <div className="mt-4 max-w-sm">
-            <Label htmlFor="replay-persona">Persona</Label>
-            <Select
-              id="replay-persona"
-              className="mt-2 rounded-none"
-              value={replayId}
-              onChange={(e) => setReplayId(e.target.value)}
-              style={{ outlineColor: brand.primaryColor }}
-            >
-              {Object.keys(REPLAY).map((k) => (
-                <option key={k} value={k}>
-                  {k} · {REPLAY[k].name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="mt-6">
-            <Frame className="p-5">
-              <p
-                className="text-center text-sm uppercase"
-                style={{ letterSpacing: "0.16em", color: brand.neutralColor }}
-              >
-                Lead time gained
-              </p>
-              <p
-                className="mt-1 text-center text-3xl font-semibold"
-                style={{ fontVariantNumeric: "tabular-nums" }}
-              >
-                {REPLAY[replayId].lead}
-              </p>
-              <div className="my-5">
-                <Rule />
+          {patientsState === "loading" && <p className="mt-4 text-sm">Loading patients...</p>}
+          {patientsState === "error" && (
+            <p className="mt-4 text-sm">The patient list did not load.</p>
+          )}
+          {patientsState === "ready" && patients.length === 0 && (
+            <div className="mt-4">
+              <Empty
+                title="No patients to replay"
+                description="Ingest a persona on the Ingest tab, then come back to replay its odyssey."
+              />
+            </div>
+          )}
+          {patientsState === "ready" && patients.length > 0 && (
+            <>
+              <div className="mt-4 max-w-sm">
+                <Label htmlFor="replay-persona">Persona</Label>
+                <Select
+                  id="replay-persona"
+                  className="mt-2 rounded-none"
+                  value={replayPatientId}
+                  onChange={(e) => setReplayPatientId(e.target.value)}
+                  style={{ outlineColor: brand.primaryColor }}
+                >
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.personaId || p.id}
+                    </option>
+                  ))}
+                </Select>
               </div>
-              <div className="grid gap-6 md:grid-cols-2">
-                <div>
-                  <Head as="h3" className="text-sm font-semibold">
-                    What happened
-                  </Head>
-                  <ol
-                    className="mt-3 space-y-3 text-sm leading-relaxed"
-                    style={{ color: brand.neutralColor }}
-                  >
-                    {REPLAY[replayId].actual.map((t) => (
-                      <li
-                        key={t}
-                        style={{
-                          borderLeft: "1px solid " + brand.neutralColor,
-                          paddingLeft: "12px",
-                        }}
-                      >
-                        {t}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-                <div>
-                  <Head as="h3" className="text-sm font-semibold">
-                    With the copilot
-                  </Head>
-                  <ol className="mt-3 space-y-3 text-sm leading-relaxed">
-                    {REPLAY[replayId].copilot.map((t) => (
-                      <li
-                        key={t}
-                        style={{
-                          borderLeft: "1px solid " + brand.accentColor,
-                          paddingLeft: "12px",
-                        }}
-                      >
-                        {t}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+              <div className="mt-6">
+                {replayState === "loading" && (
+                  <p className="text-sm">Loading the odyssey replay...</p>
+                )}
+                {replayState === "error" && (
+                  <p className="text-sm">The odyssey replay did not load.</p>
+                )}
+                {replayState === "ready" && replay && (
+                  <Frame className="p-5">
+                    <p
+                      className="text-center text-sm uppercase"
+                      style={{ letterSpacing: "0.16em", color: brand.neutralColor }}
+                    >
+                      Lead time gained
+                    </p>
+                    <p
+                      className="mt-1 text-center text-3xl font-semibold"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {replay.leadTime}
+                    </p>
+                    <div className="my-5">
+                      <Rule />
+                    </div>
+                    <div className="grid gap-6 md:grid-cols-2">
+                      <div>
+                        <Head as="h3" className="text-sm font-semibold">
+                          What happened
+                        </Head>
+                        <ol
+                          className="mt-3 space-y-3 text-sm leading-relaxed"
+                          style={{ color: brand.neutralColor }}
+                        >
+                          {replay.whatHappened.map((step, i) => (
+                            <li
+                              key={i}
+                              style={{
+                                borderLeft: "1px solid " + brand.neutralColor,
+                                paddingLeft: "12px",
+                              }}
+                            >
+                              {step.description}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                      <div>
+                        <Head as="h3" className="text-sm font-semibold">
+                          With the copilot
+                        </Head>
+                        <ol className="mt-3 space-y-3 text-sm leading-relaxed">
+                          {replay.withCopilot.map((step, i) => (
+                            <li
+                              key={i}
+                              style={{
+                                borderLeft: "1px solid " + brand.accentColor,
+                                paddingLeft: "12px",
+                              }}
+                            >
+                              {step.description}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    </div>
+                    <div className="my-5">
+                      <Rule />
+                    </div>
+                    <Head as="h3" className="text-sm font-semibold">
+                      Facts nobody connected
+                    </Head>
+                    <ul className="mt-3 space-y-2 text-sm leading-relaxed">
+                      {replay.connectedFacts.map((f, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span
+                            className="mt-2 h-1.5 w-1.5 shrink-0 rotate-45"
+                            style={{ backgroundColor: brand.accentColor }}
+                            aria-hidden="true"
+                          />
+                          {f.description} — {f.provider}
+                        </li>
+                      ))}
+                    </ul>
+                  </Frame>
+                )}
               </div>
-              <div className="my-5">
-                <Rule />
-              </div>
-              <Head as="h3" className="text-sm font-semibold">
-                Facts nobody connected
-              </Head>
-              <ul className="mt-3 space-y-2 text-sm leading-relaxed">
-                {REPLAY[replayId].missed.map((t) => (
-                  <li key={t} className="flex gap-2">
-                    <span
-                      className="mt-2 h-1.5 w-1.5 shrink-0 rotate-45"
-                      style={{ backgroundColor: brand.accentColor }}
-                      aria-hidden="true"
-                    />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </Frame>
-          </div>
+            </>
+          )}
 
           <div className="mt-10">
             <Head as="h2" className="text-lg font-semibold">

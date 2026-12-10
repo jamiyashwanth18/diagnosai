@@ -233,6 +233,36 @@ class SharedCaseResponse(CaseSummaryResponse):
     persona_id: str
 
 
+class OdysseyStepOut(ApiModel):
+    """One step of the 'what happened' or 'with the copilot' odyssey story (AC-063)."""
+
+    date: datetime | None = None
+    description: str
+    source: str | None = None
+
+
+class ConnectedFactOut(ApiModel):
+    """A fact the copilot surfaced as connected across providers that nobody had
+    connected before (AC-064), named with the provider it came from.
+    """
+
+    description: str
+    provider: str
+    source_id: str | None = None
+
+
+class OdysseyReplayResponse(ApiModel):
+    """The side-by-side replay of 'what happened' versus 'with the copilot' for a
+    scripted persona (AC-063), with the lead time gained and the cross-provider
+    facts nobody had connected before the copilot (AC-064).
+    """
+
+    what_happened: list[OdysseyStepOut] = []
+    with_copilot: list[OdysseyStepOut] = []
+    lead_time: str = ""
+    connected_facts: list[ConnectedFactOut] = []
+
+
 class LeadTimeMetricsOut(ApiModel):
     """Lead-time metrics computed over the scored labeled cohort (AC-066): how long,
     on average, scoring takes to flag a true axSpA case ahead of its historical

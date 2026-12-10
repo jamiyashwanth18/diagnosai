@@ -1254,11 +1254,21 @@ def delete_patient(db: Session, patient_id: str) -> None:
     db.commit()
 
 
+# Reference-only FHIR R4 resource types a bundle may carry purely to supply the
+# "display" name another resource's serviceProvider/performer/author reference already
+# carries inline (AC-064): never stored as a canonical resource of their own (the
+# approved, fixed set in SUPPORTED_RESOURCE_TYPES is unchanged), so a bundle that
+# includes one is never rejected on their account either.
+_REFERENCE_ONLY_RESOURCE_TYPES = ("Organization",)
+
+
 def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
     """The (resource_type, resource) pairs of a FHIR bundle, or raise invalid_ingest_format().
 
     Never stores a partial record: every resource type is checked against the supported
-    FHIR R4 set before anything is written to the database (AC-013, TC-002).
+    FHIR R4 set before anything is written to the database (AC-013, TC-002), except a
+    reference-only type (_REFERENCE_ONLY_RESOURCE_TYPES), which is skipped rather than
+    stored or rejected.
     """
     try:
         bundle = json.loads(bundle_text)
@@ -1272,6 +1282,8 @@ def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
             raise invalid_ingest_format()
         resource = entry.get("resource")
         resource_type = resource.get("resourceType") if isinstance(resource, dict) else None
+        if resource_type in _REFERENCE_ONLY_RESOURCE_TYPES:
+            continue
         if resource_type not in SUPPORTED_RESOURCE_TYPES:
             raise invalid_ingest_format()
         resources.append((resource_type, resource))
@@ -1549,6 +1561,131 @@ def resolve_share_token(db: Session, token: str) -> ShareLink:
     if link is None:
         raise share_token_not_found()
     return link
+
+
+# The fields a stored resource names its originating provider under (AC-064): tried in
+# order, the same way _CLINICAL_DATE_FIELDS tries a resource's own date fields. Falls
+# back to the resource's source tag (Record/Insurance claim/You told us) when a
+# resource carries no provider of its own, so a connected fact always names something.
+def _resource_provider(resource: FhirResource) -> str:
+    data = resource.data if isinstance(resource.data, dict) else {}
+    for field in ("serviceProvider", "custodian"):
+        value = data.get(field)
+        if isinstance(value, dict) and isinstance(value.get("display"), str) and value["display"]:
+            return value["display"]
+    # "performer" (Observation/DiagnosticReport) and "author" (DocumentReference) are
+    # both FHIR R4 lists of references to who recorded the resource; either can carry
+    # the provider's display name inline.
+    for list_field in ("performer", "author"):
+        entries = data.get(list_field)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            display = entry.get("display")
+            if isinstance(display, str) and display:
+                return display
+            actor = entry.get("actor")
+            if (
+                isinstance(actor, dict)
+                and isinstance(actor.get("display"), str)
+                and actor["display"]
+            ):
+                return actor["display"]
+    return source_label(resource.source)
+
+
+def _format_lead_time(span: timedelta) -> str:
+    """The lead time gained by the copilot (AC-063): the real odyssey's own span,
+    formatted the same way `_history_reachable` formats a reachable-history span, so a
+    few years or a few months both read naturally.
+    """
+    days = max(span.days, 0)
+    if days == 0:
+        return "0 days"
+    years = days / 365.25
+    if years >= 1:
+        whole_years = round(years)
+        return f"{whole_years} year" + ("" if whole_years == 1 else "s")
+    months = max(1, round(days / 30))
+    return f"{months} month" + ("" if months == 1 else "s")
+
+
+def get_odyssey_replay(db: Session, patient_id: str) -> dict:
+    """The side-by-side 'what happened' versus 'with the copilot' replay for a patient
+    (AC-063), built from their stored FhirResource and Score (score_result) rows.
+
+    'What happened' lays out the patient's own resources on the real dates they
+    occurred, however far apart that spread them (AC-063): the actual diagnostic
+    odyssey. 'With the copilot' lays out the same facts as the copilot would have, all
+    connected the day they were scored, so the two stories sit side by side over the
+    same facts. `lead_time` is the real odyssey's own span: the time the copilot's
+    same-day read would have saved (a positive amount whenever the patient's record
+    spans more than one day). `connected_facts` are the patient's evidence-for items
+    (US-015), each resolved back to the provider that recorded it (AC-064): on their
+    own, scattered across separate providers' records, nobody had read them together
+    before the copilot did.
+    """
+    get_patient_or_404(db, patient_id)
+    resources = list_fhir_resources(db, patient_id)
+    resources_by_id = {resource.id: resource for resource in resources}
+    dated_resources = sorted(
+        (
+            (_resource_clinical_date(resource) or resource.created_at, resource)
+            for resource in resources
+        ),
+        key=lambda pair: pair[0],
+    )
+    score = db.get(Score, patient_id)
+    copilot_date = (
+        score.created_at
+        if score is not None
+        else (dated_resources[0][0] if dated_resources else None)
+    )
+
+    what_happened = [
+        {
+            "date": _ensure_utc(date),
+            "description": _fhir_resource_summary(resource),
+            "source": _resource_provider(resource),
+        }
+        for date, resource in dated_resources
+    ]
+    with_copilot = [
+        {
+            "date": _ensure_utc(copilot_date) if copilot_date is not None else None,
+            "description": _fhir_resource_summary(resource),
+            "source": _resource_provider(resource),
+        }
+        for _, resource in dated_resources
+    ]
+
+    if len(dated_resources) >= 2:
+        span = dated_resources[-1][0] - dated_resources[0][0]
+    else:
+        span = timedelta(0)
+    lead_time = _format_lead_time(span)
+
+    connected_facts = []
+    if score is not None:
+        for item in score.evidence_for:
+            source_id = item.get("source_id") if isinstance(item, dict) else None
+            resource = resources_by_id.get(source_id) if source_id else None
+            connected_facts.append(
+                {
+                    "description": item.get("description", "") if isinstance(item, dict) else "",
+                    "provider": _resource_provider(resource) if resource is not None else "Unknown",
+                    "source_id": source_id,
+                }
+            )
+
+    return {
+        "what_happened": what_happened,
+        "with_copilot": with_copilot,
+        "lead_time": lead_time,
+        "connected_facts": connected_facts,
+    }
 
 
 # The labeled metrics cohort has no separate cohort table of its own: it is simply
