@@ -16,16 +16,16 @@
 | GET | /invite/{token}/personas | list_invite_personas | `backend/app/routers/invite.py:20` | — |
 | POST | /patients/{patient_id}/share | create_share | `backend/app/routers/share.py:35` | — |
 | GET | /{job_id} | ingest_status | `backend/app/routers/ingest.py:51` | — |
-| DELETE | /{patient_id} | delete_patient_endpoint | `backend/app/routers/patients.py:245` | — |
+| DELETE | /{patient_id} | delete_patient_endpoint | `backend/app/routers/patients.py:248` | — |
 | GET | /{patient_id}/case-summary | case_summary | `backend/app/routers/patients.py:137` | — |
-| GET | /{patient_id}/decision | read_decision | `backend/app/routers/patients.py:268` | — |
-| POST | /{patient_id}/decision | submit_decision | `backend/app/routers/patients.py:260` | — |
-| POST | /{patient_id}/intake | submit_intake_answer | `backend/app/routers/patients.py:158` | — |
-| GET | /{patient_id}/resources/{resource_id} | get_resource | `backend/app/routers/patients.py:227` | — |
+| GET | /{patient_id}/decision | read_decision | `backend/app/routers/patients.py:271` | — |
+| POST | /{patient_id}/decision | submit_decision | `backend/app/routers/patients.py:263` | — |
+| POST | /{patient_id}/intake | submit_intake_answer | `backend/app/routers/patients.py:161` | — |
+| GET | /{patient_id}/resources/{resource_id} | get_resource | `backend/app/routers/patients.py:230` | — |
 | POST | /{patient_id}/score | score_patient | `backend/app/routers/patients.py:118` | — |
-| GET | /{patient_id}/timeline | timeline | `backend/app/routers/patients.py:177` | — |
-| GET | /{patient_id}/visit-prep | visit_prep | `backend/app/routers/patients.py:197` | — |
-| POST | /{patient_id}/workup-outcome | submit_workup_outcome | `backend/app/routers/patients.py:211` | — |
+| GET | /{patient_id}/timeline | timeline | `backend/app/routers/patients.py:180` | — |
+| GET | /{patient_id}/visit-prep | visit_prep | `backend/app/routers/patients.py:200` | — |
+| POST | /{patient_id}/workup-outcome | submit_workup_outcome | `backend/app/routers/patients.py:214` | — |
 <!-- sdlc:auto:end endpoints -->
 
 <!-- sdlc:auto:start drift -->
@@ -69,5 +69,5 @@
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `795f4ca`
+Generated from commit `288d520`
 <!-- sdlc:auto:end source -->
