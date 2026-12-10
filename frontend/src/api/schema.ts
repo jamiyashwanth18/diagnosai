@@ -143,6 +143,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/visit-prep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visit Prep */
+        get: operations["visit_prep_patients__patient_id__visit_prep_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/patients/{patient_id}/workup-outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Workup Outcome */
+        post: operations["submit_workup_outcome_patients__patient_id__workup_outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/patients/{patient_id}/resources/{resource_id}": {
         parameters: {
             query?: never;
@@ -548,6 +582,27 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** VisitPrepResponse */
+        VisitPrepResponse: {
+            /** Timeline */
+            timeline: components["schemas"]["VisitPrepTimelineItemOut"][];
+            /** Patterns */
+            patterns: string[];
+            /** Questions */
+            questions: string[];
+            /** Postworkupupdate */
+            postWorkupUpdate?: string | null;
+        };
+        /** VisitPrepTimelineItemOut */
+        VisitPrepTimelineItemOut: {
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+        };
         /** WorklistResponse */
         WorklistResponse: {
             /** Rows */
@@ -578,6 +633,14 @@ export interface components {
             item: string;
             /** Reason */
             reason: string;
+        };
+        /** WorkupOutcomeResponse */
+        WorkupOutcomeResponse: {
+            /**
+             * Tierlowered
+             * @default true
+             */
+            tierLowered: boolean;
         };
     };
     responses: never;
@@ -804,6 +867,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TimelineResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visit_prep_patients__patient_id__visit_prep_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitPrepResponse"];
+                };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_workup_outcome_patients__patient_id__workup_outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkupOutcomeResponse"];
+                };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

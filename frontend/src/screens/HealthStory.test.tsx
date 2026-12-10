@@ -141,6 +141,79 @@ describe("HealthStory", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-028] shows the plain-language timeline, patterns worth raising and questions to ask from the visit-prep sheet", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/visit-prep") {
+        return apiOk({
+          timeline: [
+            { date: "2026-01-10T00:00:00Z", description: "Six visits for back pain since 2019." },
+          ],
+          patterns: ["Morning stiffness lasting about 50 minutes, most days."],
+          questions: ["Would blood work be a reasonable next step for me?"],
+          postWorkupUpdate: null,
+        });
+      }
+      return apiOk({ timeline: [], gaps: [] });
+    });
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Ana Souza", {}, { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+
+    expect(await screen.findByText(/Six visits for back pain since 2019\./)).toBeInTheDocument();
+    expect(
+      screen.getByText("Morning stiffness lasting about 50 minutes, most days."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Would blood work be a reasonable next step for me?"),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-028] shows a message rather than the visit-prep sheet when it fails to load", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/visit-prep") {
+        return apiError({ detail: "Not found" }, 404);
+      }
+      return apiOk({ timeline: [], gaps: [] });
+    });
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Ana Souza", {}, { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+
+    expect(
+      await screen.findByText("Your visit-prep sheet did not load. Try again in a moment."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-029] shows no risk score, risk tier or named likely disease on the API-backed visit-prep sheet", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/visit-prep") {
+        return apiOk({
+          timeline: [
+            { date: "2026-01-10T00:00:00Z", description: "Six visits for back pain since 2019." },
+          ],
+          patterns: ["Morning stiffness lasting about 50 minutes, most days."],
+          questions: ["Would blood work be a reasonable next step for me?"],
+          postWorkupUpdate: "Your inflammation tests came back clear.",
+        });
+      }
+      return apiOk({ timeline: [], gaps: [] });
+    });
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Ana Souza", {}, { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+    await screen.findByText(/Six visits for back pain since 2019\./);
+
+    for (const term of FORBIDDEN_TERMS) {
+      expect(screen.queryByText(term)).toBeNull();
+    }
+  });
+
   it("[AC-027] shows no risk score, risk tier or named likely disease on the merged timeline or visit-prep sheet", async () => {
     const user = userEvent.setup();
     renderScreen({ personaId: "hero-07", label: "Jonah Breslin", patientId: "patient-7" });

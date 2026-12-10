@@ -300,7 +300,7 @@ _VISIT_PREP_QUESTIONS = (
 # a patient's tier internally (AC-032): plain language only, never the outcome's own
 # clinical detail, a risk score, a tier or a disease name (AC-027, NFR-009).
 _POST_WORKUP_UPDATE_MESSAGE = (
-    "Good news: your recent follow-up results came back reassuring, and nothing "
+    "Good news: your recent test results came back reassuring, and nothing "
     "concerning was found. There is nothing further you need to do right now."
 )
 
@@ -316,16 +316,24 @@ def get_visit_prep(db: Session, patient_id: str) -> dict:
     entries = get_timeline(db, patient_id)
     timeline = [{"date": entry["date"], "description": entry["summary"]} for entry in entries]
     patterns: list[str] = []
+    questions: list[str] = []
     intake = db.scalars(
         select(IntakeResponse)
         .where(IntakeResponse.patient_id == patient_id)
         .order_by(IntakeResponse.created_at.desc())
     ).first()
+    # Patterns and questions only make sense once the patient has told us something
+    # (AC-028): before intake is complete there is nothing yet worth raising or asking
+    # about, so both stay empty rather than show generic content from no data (TC-105).
     if intake is not None:
         patterns.append(f"Morning stiffness: {intake.stiffness}")
         patterns.append(f"Night pain: {intake.night_pain}")
         patterns.append(f"Response to NSAIDs: {intake.nsaid_response}")
-        patterns.append(f"Family history: {intake.family_history}")
+        # Never echo the family-history answer verbatim: patients are asked about family
+        # history of a named condition, so its free text can itself name a disease
+        # (AC-029, NFR-009); only its presence is surfaced as a pattern worth raising.
+        patterns.append("A relevant family history was reported.")
+        questions = list(_VISIT_PREP_QUESTIONS)
     score = db.get(Score, patient_id)
     post_workup_update = (
         _POST_WORKUP_UPDATE_MESSAGE if score is not None and score.lowered_by_workup else None
@@ -333,7 +341,7 @@ def get_visit_prep(db: Session, patient_id: str) -> dict:
     return {
         "timeline": timeline,
         "patterns": patterns,
-        "questions": list(_VISIT_PREP_QUESTIONS),
+        "questions": questions,
         "post_workup_update": post_workup_update,
     }
 

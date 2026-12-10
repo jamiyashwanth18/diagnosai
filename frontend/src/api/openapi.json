@@ -327,6 +327,117 @@
         }
       }
     },
+    "/patients/{patient_id}/visit-prep": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Visit Prep",
+        "operationId": "visit_prep_patients__patient_id__visit_prep_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitPrepResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}/workup-outcome": {
+      "post": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Submit Workup Outcome",
+        "operationId": "submit_workup_outcome_patients__patient_id__workup_outcome_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkupOutcomeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/patients/{patient_id}/resources/{resource_id}": {
       "get": {
         "tags": [
@@ -1392,6 +1503,68 @@
         ],
         "title": "ValidationError"
       },
+      "VisitPrepResponse": {
+        "properties": {
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/VisitPrepTimelineItemOut"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Patterns"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "postWorkupUpdate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postworkupupdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timeline",
+          "patterns",
+          "questions"
+        ],
+        "title": "VisitPrepResponse"
+      },
+      "VisitPrepTimelineItemOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "description"
+        ],
+        "title": "VisitPrepTimelineItemOut"
+      },
       "WorklistResponse": {
         "properties": {
           "rows": {
@@ -1476,6 +1649,17 @@
           "reason"
         ],
         "title": "WorkupItemOut"
+      },
+      "WorkupOutcomeResponse": {
+        "properties": {
+          "tierLowered": {
+            "type": "boolean",
+            "title": "Tierlowered",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "WorkupOutcomeResponse"
       }
     },
     "securitySchemes": {
