@@ -5,27 +5,29 @@
 <!-- sdlc:auto:start endpoints -->
 | Method | Path | Handler | Source | Summary |
 |---|---|---|---|---|
-| GET | — | list_patients_endpoint | `backend/app/routers/patients.py:107` | — |
+| GET | — | list_patients_endpoint | `backend/app/routers/patients.py:111` | — |
 | GET | — | worklist | `backend/app/routers/worklist.py:19` | — |
 | POST | — | ingest | `backend/app/routers/ingest.py:32` | — |
 | GET | / | list_widgets | `backend/tests/unit/test_routers.py:21` | — |
 | POST | /auth/login | login | `backend/app/auth.py:190` | — |
 | POST | /auth/logout | logout | `backend/app/auth.py:203` | — |
 | GET | /auth/me | me | `backend/app/auth.py:198` | — |
-| GET | /health | health | `backend/app/main.py:95` | Liveness probe, and the only route here that is not a stub. |
+| GET | /health | health | `backend/app/main.py:96` | Liveness probe, and the only route here that is not a stub. |
 | GET | /invite/{token}/personas | list_invite_personas | `backend/app/routers/invite.py:20` | — |
+| GET | /metrics | cohort_metrics | `backend/app/routers/cohort.py:20` | — |
 | POST | /patients/{patient_id}/share | create_share | `backend/app/routers/share.py:35` | — |
 | GET | /{job_id} | ingest_status | `backend/app/routers/ingest.py:51` | — |
-| DELETE | /{patient_id} | delete_patient_endpoint | `backend/app/routers/patients.py:248` | — |
-| GET | /{patient_id}/case-summary | case_summary | `backend/app/routers/patients.py:137` | — |
-| GET | /{patient_id}/decision | read_decision | `backend/app/routers/patients.py:271` | — |
-| POST | /{patient_id}/decision | submit_decision | `backend/app/routers/patients.py:263` | — |
-| POST | /{patient_id}/intake | submit_intake_answer | `backend/app/routers/patients.py:161` | — |
-| GET | /{patient_id}/resources/{resource_id} | get_resource | `backend/app/routers/patients.py:230` | — |
-| POST | /{patient_id}/score | score_patient | `backend/app/routers/patients.py:118` | — |
-| GET | /{patient_id}/timeline | timeline | `backend/app/routers/patients.py:180` | — |
-| GET | /{patient_id}/visit-prep | visit_prep | `backend/app/routers/patients.py:200` | — |
-| POST | /{patient_id}/workup-outcome | submit_workup_outcome | `backend/app/routers/patients.py:214` | — |
+| DELETE | /{patient_id} | delete_patient_endpoint | `backend/app/routers/patients.py:252` | — |
+| GET | /{patient_id}/case-summary | case_summary | `backend/app/routers/patients.py:141` | — |
+| GET | /{patient_id}/decision | read_decision | `backend/app/routers/patients.py:281` | — |
+| POST | /{patient_id}/decision | submit_decision | `backend/app/routers/patients.py:267` | — |
+| POST | /{patient_id}/intake | submit_intake_answer | `backend/app/routers/patients.py:165` | — |
+| GET | /{patient_id}/odyssey-replay | odyssey_replay | `backend/app/routers/patients.py:292` | — |
+| GET | /{patient_id}/resources/{resource_id} | get_resource | `backend/app/routers/patients.py:234` | — |
+| POST | /{patient_id}/score | score_patient | `backend/app/routers/patients.py:122` | — |
+| GET | /{patient_id}/timeline | timeline | `backend/app/routers/patients.py:184` | — |
+| GET | /{patient_id}/visit-prep | visit_prep | `backend/app/routers/patients.py:204` | — |
+| POST | /{patient_id}/workup-outcome | submit_workup_outcome | `backend/app/routers/patients.py:218` | — |
 <!-- sdlc:auto:end endpoints -->
 
 <!-- sdlc:auto:start drift -->
@@ -55,9 +57,11 @@
 - DELETE /{patient_id}
 - GET /
 - GET /auth/me
+- GET /metrics
 - GET /{job_id}
 - GET /{patient_id}/case-summary
 - GET /{patient_id}/decision
+- GET /{patient_id}/odyssey-replay
 - GET /{patient_id}/resources/{resource_id}
 - GET /{patient_id}/timeline
 - GET /{patient_id}/visit-prep
@@ -69,5 +73,5 @@
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `288d520`
+Generated from commit `b237469`
 <!-- sdlc:auto:end source -->
