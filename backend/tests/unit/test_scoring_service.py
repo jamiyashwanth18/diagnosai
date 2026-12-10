@@ -290,3 +290,81 @@ def test_ac038_an_unmet_criterion_has_no_source_record(db: Session) -> None:
     unmet = [row for row in criteria if not row.met]
     assert unmet
     assert all(row.source_id is None for row in unmet)
+
+
+def test_ac039_a_named_alternative_never_lets_score_tier_report_high() -> None:
+    criteria = scoring.evaluate_criteria(
+        stiffness="Yes, worse after rest",
+        night_pain="Yes, wakes me at night",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+        body_map="Lower back and hips marked",
+        has_sacroiliitis_evidence=True,
+        has_elevated_crp=True,
+    )
+
+    without_alternative, _ = scoring.score_tier(criteria)
+    with_alternative, reason = scoring.score_tier(criteria, has_named_alternative=True)
+
+    assert without_alternative == "High"
+    assert with_alternative == "Moderate"
+    assert reason
+
+
+def test_ac039_osteitis_condensans_ilii_look_alike_scores_moderate_with_counter_evidence(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-OCI")
+    _add_red_flag(db, "PT-OCI", "Imaging shows sacroiliitis.")
+    _add_intake(
+        db,
+        "PT-OCI",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes, wakes me at night",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+        body_map="Lower back and hips marked",
+    )
+    resource = store_fhir_resource(
+        db,
+        "PT-OCI",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Osteitis condensans ilii"}},
+    )
+
+    score = trigger_score(db, "PT-OCI")
+
+    assert score.tier in ("Moderate", "Low")
+    assert score.evidence_against
+    assert score.conflicting_labels[0]["label"] == "Osteitis condensans ilii"
+    assert score.conflicting_labels[0]["source_id"] == resource.id
+
+
+def test_ac040_fibromyalgia_look_alike_scores_no_higher_than_moderate_with_counter_evidence(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-FIBRO")
+    _add_red_flag(db, "PT-FIBRO", "Imaging shows sacroiliitis.")
+    _add_intake(
+        db,
+        "PT-FIBRO",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes, wakes me at night",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+        body_map="Lower back and hips marked",
+    )
+    store_fhir_resource(
+        db,
+        "PT-FIBRO",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Fibromyalgia"}},
+    )
+
+    score = trigger_score(db, "PT-FIBRO")
+
+    assert score.tier != "High"
+    assert score.evidence_against
+    assert score.conflicting_labels[0]["label"] == "Fibromyalgia"

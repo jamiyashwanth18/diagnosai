@@ -311,6 +311,12 @@ _CONFLICTING_LABEL_EXPLANATIONS: dict[str, str] = {
         "resemble axSpA symptoms, but it does not explain objective inflammatory "
         "or imaging findings."
     ),
+    "osteitis condensans ilii": (
+        "Osteitis condensans ilii can show sclerosis on sacroiliac imaging that "
+        "looks like sacroiliitis, but it is a degenerative, non-inflammatory "
+        "finding and does not explain elevated inflammatory markers or a positive "
+        "NSAID response."
+    ),
 }
 
 
@@ -439,7 +445,8 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     )
     for criterion, met in _red_flag_criteria_met(red_flags).items():
         criteria_met[criterion] = criteria_met[criterion] or met
-    tier, reason = scoring.score_tier(criteria_met)
+    conflicting_labels = _conflicting_labels(resources)
+    tier, reason = scoring.score_tier(criteria_met, has_named_alternative=bool(conflicting_labels))
 
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
     top_evidence.extend(resource_evidence)
@@ -447,7 +454,6 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         {"description": signal.description, "source_id": signal.fhir_resource_id}
         for signal in extracted_signals
     )
-    conflicting_labels = _conflicting_labels(resources)
     criterion_sources = _criterion_source_ids(
         criteria_met=criteria_met,
         intake=intake,
