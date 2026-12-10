@@ -84,6 +84,14 @@ class Score(Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     top_evidence: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     suggested_workup: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Evidence for and evidence against the axSpA flag (US-015, AC-036), each item
+    # linked to its specific source record (AC-038, NFR-012).
+    evidence_for: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    evidence_against: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Conflicting labels found on the patient's record (e.g. fibromyalgia, anxiety)
+    # that may look like axSpA, each named with why it may not fully explain the
+    # findings and linked to its source record (US-015, AC-037, AC-038).
+    conflicting_labels: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
     # Set once a clinician has recorded a negative workup outcome for this patient
     # (US-018, AC-043): the tier above has already been lowered accordingly, and the
@@ -103,6 +111,10 @@ class CriteriaResult(Base):
     patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
     criterion: Mapped[str] = mapped_column(String(255), nullable=False)
     met: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # The specific source record this criterion's result came from, for 100% of flags
+    # (US-015, AC-038, NFR-012); null when the criterion is not met and so has no
+    # evidencing record.
+    source_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
 class FhirResource(Base):

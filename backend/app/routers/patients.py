@@ -16,6 +16,7 @@ from app.database import get_db
 from app.routers import protected_router
 from app.schemas import (
     CaseSummaryResponse,
+    ConflictingLabelOut,
     CriteriaResultOut,
     DecisionRequest,
     DecisionResponse,
@@ -123,7 +124,13 @@ def score_patient(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> S
     criteria = get_criteria_results(db, patient_id)
     return ScoreTriggerResponse(
         tier=score.tier,
-        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
+        criteria=[
+            CriteriaResultOut(criterion=row.criterion, met=row.met, source_id=row.source_id)
+            for row in criteria
+        ],
+        evidence_for=[EvidenceItemOut(**item) for item in score.evidence_for],
+        evidence_against=[EvidenceItemOut(**item) for item in score.evidence_against],
+        conflicting_labels=[ConflictingLabelOut(**item) for item in score.conflicting_labels],
     )
 
 
@@ -139,7 +146,10 @@ def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Ca
     return CaseSummaryResponse(
         tier=score.tier,
         reason=score.reason,
-        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
+        criteria=[
+            CriteriaResultOut(criterion=row.criterion, met=row.met, source_id=row.source_id)
+            for row in criteria
+        ],
         top_evidence=[EvidenceItemOut(**item) for item in score.top_evidence],
         suggested_workup=[WorkupItemOut(**item) for item in score.suggested_workup],
     )

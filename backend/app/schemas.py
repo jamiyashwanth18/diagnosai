@@ -50,27 +50,48 @@ class TimelineGapOut(ApiModel):
 
 class CriteriaResultOut(ApiModel):
     """One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
-    whether it was met or missing (AC-035).
+    whether it was met or missing (AC-035). `source_id` links this flag to the
+    specific source record it came from, for 100% of flags (AC-038, NFR-012).
     """
 
     criterion: str
     met: bool
+    source_id: str | None = None
+
+
+class EvidenceItemOut(ApiModel):
+    """One evidence item for or against the axSpA flag (AC-036), linked to the
+    specific source record it came from (AC-038, NFR-012).
+    """
+
+    description: str
+    source_id: str | None = None
+
+
+class ConflictingLabelOut(ApiModel):
+    """A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that
+    may look like axSpA, named alongside why it may not fully explain the findings
+    (AC-037), and linked to the specific source record it came from (AC-038).
+    """
+
+    label: str
+    explanation: str
+    source_id: str | None = None
 
 
 class ScoreTriggerResponse(ApiModel):
     """The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
     single tier, taken from High, Moderate, Low or Insufficient history, with the
-    criteria_result list that supports it (AC-035).
+    criteria_result list that supports it (AC-035), the evidence for and against the
+    flag (AC-036), and any conflicting labels found on the record (AC-037).
     """
 
     triggered: bool = True
     tier: str
     criteria: list[CriteriaResultOut] = []
-
-
-class EvidenceItemOut(ApiModel):
-    description: str
-    source_id: str | None = None
+    evidence_for: list[EvidenceItemOut] = []
+    evidence_against: list[EvidenceItemOut] = []
+    conflicting_labels: list[ConflictingLabelOut] = []
 
 
 class WorkupItemOut(ApiModel):

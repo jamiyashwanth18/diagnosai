@@ -1079,6 +1079,36 @@
         "type": "object",
         "title": "CaseSummaryResponse"
       },
+      "ConflictingLabelOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "explanation"
+        ],
+        "title": "ConflictingLabelOut",
+        "description": "A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that\nmay look like axSpA, named alongside why it may not fully explain the findings\n(AC-037), and linked to the specific source record it came from (AC-038)."
+      },
       "CriteriaResultOut": {
         "properties": {
           "criterion": {
@@ -1088,6 +1118,17 @@
           "met": {
             "type": "boolean",
             "title": "Met"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
           }
         },
         "type": "object",
@@ -1096,7 +1137,7 @@
           "met"
         ],
         "title": "CriteriaResultOut",
-        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035)."
+        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035). `source_id` links this flag to the\nspecific source record it came from, for 100% of flags (AC-038, NFR-012)."
       },
       "CurrentUser": {
         "properties": {
@@ -1201,7 +1242,8 @@
         "required": [
           "description"
         ],
-        "title": "EvidenceItemOut"
+        "title": "EvidenceItemOut",
+        "description": "One evidence item for or against the axSpA flag (AC-036), linked to the\nspecific source record it came from (AC-038, NFR-012)."
       },
       "FhirResourceOut": {
         "properties": {
@@ -1489,6 +1531,30 @@
             "type": "array",
             "title": "Criteria",
             "default": []
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
+          "conflictingLabels": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictingLabelOut"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
+            "default": []
           }
         },
         "type": "object",
@@ -1496,7 +1562,7 @@
           "tier"
         ],
         "title": "ScoreTriggerResponse",
-        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035)."
+        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035), the evidence for and against the\nflag (AC-036), and any conflicting labels found on the record (AC-037)."
       },
       "ShareRequest": {
         "properties": {

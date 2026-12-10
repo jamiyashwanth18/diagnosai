@@ -393,15 +393,32 @@ export interface components {
             suggestedWorkup: components["schemas"]["WorkupItemOut"][];
         };
         /**
+         * ConflictingLabelOut
+         * @description A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that
+         *     may look like axSpA, named alongside why it may not fully explain the findings
+         *     (AC-037), and linked to the specific source record it came from (AC-038).
+         */
+        ConflictingLabelOut: {
+            /** Label */
+            label: string;
+            /** Explanation */
+            explanation: string;
+            /** Sourceid */
+            sourceId?: string | null;
+        };
+        /**
          * CriteriaResultOut
          * @description One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
-         *     whether it was met or missing (AC-035).
+         *     whether it was met or missing (AC-035). `source_id` links this flag to the
+         *     specific source record it came from, for 100% of flags (AC-038, NFR-012).
          */
         CriteriaResultOut: {
             /** Criterion */
             criterion: string;
             /** Met */
             met: boolean;
+            /** Sourceid */
+            sourceId?: string | null;
         };
         /** CurrentUser */
         CurrentUser: {
@@ -428,7 +445,11 @@ export interface components {
             /** Createdat */
             createdAt?: string | null;
         };
-        /** EvidenceItemOut */
+        /**
+         * EvidenceItemOut
+         * @description One evidence item for or against the axSpA flag (AC-036), linked to the
+         *     specific source record it came from (AC-038, NFR-012).
+         */
         EvidenceItemOut: {
             /** Description */
             description: string;
@@ -554,7 +575,8 @@ export interface components {
          * ScoreTriggerResponse
          * @description The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
          *     single tier, taken from High, Moderate, Low or Insufficient history, with the
-         *     criteria_result list that supports it (AC-035).
+         *     criteria_result list that supports it (AC-035), the evidence for and against the
+         *     flag (AC-036), and any conflicting labels found on the record (AC-037).
          */
         ScoreTriggerResponse: {
             /**
@@ -569,6 +591,21 @@ export interface components {
              * @default []
              */
             criteria: components["schemas"]["CriteriaResultOut"][];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: components["schemas"]["ConflictingLabelOut"][];
         };
         /**
          * ShareRequest

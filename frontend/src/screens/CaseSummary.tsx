@@ -458,6 +458,7 @@ export default function Screen() {
   const [shareState, setShareState] = React.useState("idle");
   const [shareData, setShareData] = React.useState(null);
   const [shareError, setShareError] = React.useState("");
+  const [scoreResult, setScoreResult] = React.useState({ status: "loading", data: null });
   const timer = React.useRef(null);
 
   // AC-031: once a shared token has resolved, the persona it names is what this screen
@@ -493,7 +494,9 @@ export default function Screen() {
       setResourceDetail(null);
       return undefined;
     }
-    const ev = c.evidence.find((item) => item.id === open);
+    const ev = [...evFor, ...evAgainst, ...conflictItems, ...c.evidence].find(
+      (item) => item.id === open,
+    );
     if (!ev) return undefined;
     let cancelled = false;
     setResourceDetail({ status: "loading" });
@@ -561,6 +564,26 @@ export default function Screen() {
     setShareState("ready");
   };
 
+  // AC-036, AC-037, AC-038: evidence for and against the flag, any conflicting label on
+  // the record, and the source_id that links each item to its source record, come from
+  // the scoring pipeline's own result for this patient.
+  React.useEffect(() => {
+    let cancelled = false;
+    setScoreResult({ status: "loading", data: null });
+    (async () => {
+      const outcome = await api.POST("/patients/{patient_id}/score", {
+        params: { path: { patient_id: c.id } },
+      });
+      if (cancelled) return;
+      const data = outcome && outcome.data;
+      const error = outcome && outcome.error;
+      setScoreResult(error || !data ? { status: "error", data: null } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [c.id]);
+
   const go = (d) => {
     clearTimeout(timer.current);
     setIdx((idx + d + CASES.length) % CASES.length);
@@ -595,8 +618,42 @@ export default function Screen() {
   };
   const TierIcon =
     tier === "High" ? AlertCircle : tier === "Insufficient history" ? Clock : CheckCircle;
-  const evFor = c.evidence.filter((e) => e.dir === "for");
-  const evAgainst = c.evidence.filter((e) => e.dir === "against");
+
+  // AC-036, AC-038: once the scoring pipeline has answered for this patient, the for and
+  // against lists it returned replace the illustrative ones, each item keeping the
+  // source_id that links it to its source record.
+  const liveScore = scoreResult.status === "ready" ? scoreResult.data : null;
+  const liveEvidenceFor =
+    liveScore && Array.isArray(liveScore.evidenceFor) ? liveScore.evidenceFor : null;
+  const liveEvidenceAgainst =
+    liveScore && Array.isArray(liveScore.evidenceAgainst) ? liveScore.evidenceAgainst : null;
+
+  const evFor = liveEvidenceFor
+    ? liveEvidenceFor.map((item, i) => ({
+        id: "ev-for-" + i,
+        text: item.description,
+        res: { id: item.sourceId || null, type: null, date: null, origin: null },
+      }))
+    : c.evidence.filter((e) => e.dir === "for");
+  const evAgainst = liveEvidenceAgainst
+    ? liveEvidenceAgainst.map((item, i) => ({
+        id: "ev-against-" + i,
+        text: item.description,
+        res: { id: item.sourceId || null, type: null, date: null, origin: null },
+      }))
+    : c.evidence.filter((e) => e.dir === "against");
+
+  // AC-037: a conflicting label the scoring pipeline found on the record, named
+  // alongside why it may not fully explain the findings, linked to its source record.
+  const conflictingLabels =
+    liveScore && Array.isArray(liveScore.conflictingLabels) ? liveScore.conflictingLabels : [];
+  const conflictItems = conflictingLabels.map((cl, i) => ({
+    id: "conflict-" + i,
+    text: cl.label,
+    conflict: cl.label,
+    conflictNote: cl.explanation,
+    res: { id: cl.sourceId || null, type: null, date: null, origin: null },
+  }));
 
   // Stable across renders that don't touch open/resourceDetail/c: an inline component
   // recreated on every render would unmount and remount its buttons whenever unrelated
@@ -623,7 +680,13 @@ export default function Screen() {
                   className="mt-1 block text-[13px]"
                   style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
                 >
-                  {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
+                  {e.res.type ? (
+                    <>
+                      {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
+                    </>
+                  ) : (
+                    <>Source record: {e.res.id || "not linked"}</>
+                  )}
                 </span>
                 {e.conflict ? (
                   <span
@@ -673,7 +736,7 @@ export default function Screen() {
                         {resourceDetail.data.resourceType}, {resourceDetail.data.id}
                       </dd>
                       <dt style={{ color: MUTED }}>Date</dt>
-                      <dd className="col-span-2">{e.res.date}</dd>
+                      <dd className="col-span-2">{e.res.date || resourceDetail.data.createdAt}</dd>
                       <dt style={{ color: MUTED }}>Source origin</dt>
                       <dd className="col-span-2">{resourceDetail.data.source}</dd>
                     </dl>
@@ -925,6 +988,20 @@ export default function Screen() {
               )}
             </Frame>
           </div>
+        ) : null}
+
+        {tab === "evidence" && conflictItems.length ? (
+          <Frame className="mt-6">
+            <h2 className="text-[12px]" style={HEAD}>
+              Conflicting labels
+            </h2>
+            <p className="mt-2 text-[14px]" style={{ color: MUTED }}>
+              Named here because they may look like axSpA without fully explaining the findings.
+            </p>
+            <div className="mt-2">
+              <EvidenceList items={conflictItems} />
+            </div>
+          </Frame>
         ) : null}
 
         {tab === "criteria" ? (

@@ -297,6 +297,112 @@ def extract_signals(db: Session, patient_id: str) -> list[ExtractedSignal]:
     return signals
 
 
+# Look-alike conditions that can present like axSpA (AC-037): keyword to look for
+# (case-insensitively) in a stored Condition resource's code text, and the fixed
+# explanation of why that label may not fully explain axSpA-supporting findings.
+_CONFLICTING_LABEL_EXPLANATIONS: dict[str, str] = {
+    "fibromyalgia": (
+        "Fibromyalgia can cause widespread pain and stiffness that overlaps with "
+        "axSpA symptoms, but it does not explain sacroiliitis or elevated "
+        "inflammatory markers."
+    ),
+    "anxiety": (
+        "Anxiety can heighten pain perception and sleep disruption in ways that "
+        "resemble axSpA symptoms, but it does not explain objective inflammatory "
+        "or imaging findings."
+    ),
+}
+
+
+def _conflicting_labels(resources: list[FhirResource]) -> list[dict]:
+    """Conflicting labels found on the patient's record (e.g. fibromyalgia, anxiety)
+    that may look like axSpA, each named alongside why it may not fully explain the
+    findings, and linked to the specific source record it came from (AC-037, AC-038).
+    """
+    labels: list[dict] = []
+    for resource in resources:
+        if resource.resource_type != "Condition":
+            continue
+        data = resource.data if isinstance(resource.data, dict) else {}
+        code = data.get("code")
+        text = code.get("text") if isinstance(code, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            continue
+        normalized = text.strip().lower()
+        for keyword, explanation in _CONFLICTING_LABEL_EXPLANATIONS.items():
+            if keyword in normalized:
+                labels.append(
+                    {"label": text.strip(), "explanation": explanation, "source_id": resource.id}
+                )
+                break
+    return labels
+
+
+def _evidence_against(conflicting_labels: list[dict]) -> list[dict]:
+    """Evidence against the axSpA flag (AC-036): one item per conflicting label found
+    on the record, naming why it may not fully explain the findings, linked to the
+    same source record as the label (AC-038).
+    """
+    return [
+        {
+            "description": (
+                f"{item['label']} is recorded and may not fully explain these "
+                f"findings: {item['explanation']}"
+            ),
+            "source_id": item["source_id"],
+        }
+        for item in conflicting_labels
+    ]
+
+
+def _criterion_source_ids(
+    *,
+    criteria_met: dict[str, bool],
+    intake: IntakeResponse | None,
+    red_flags: list[TimelineItem],
+    resource_evidence: list[dict],
+    extracted_signals: list[ExtractedSignal],
+) -> dict[str, str | None]:
+    """The specific source record each met ASAS/SPARTAN criterion came from, for
+    100% of flags (AC-038, NFR-012); None for a criterion that is not met, since it
+    then has no evidencing record to link to.
+    """
+    sources: dict[str, str | None] = dict.fromkeys(scoring.CRITERIA)
+    if criteria_met.get("Elevated inflammatory markers (CRP)") and resource_evidence:
+        sources["Elevated inflammatory markers (CRP)"] = resource_evidence[0]["source_id"]
+    sacroiliitis = "Imaging or clinical evidence of sacroiliitis"
+    if criteria_met.get(sacroiliitis):
+        if red_flags:
+            sources[sacroiliitis] = red_flags[0].id
+        else:
+            matched_signal = next(
+                (
+                    signal
+                    for signal in extracted_signals
+                    if "sacroiliitis" in signal.description.lower()
+                ),
+                None,
+            )
+            if matched_signal is not None:
+                sources[sacroiliitis] = matched_signal.fhir_resource_id
+    for criterion, keywords in _RED_FLAG_CRITERION_KEYWORDS.items():
+        if not criteria_met.get(criterion) or sources.get(criterion):
+            continue
+        matched_flag = next(
+            (
+                flag
+                for flag in red_flags
+                if any(keyword in flag.summary.lower() for keyword in keywords)
+            ),
+            None,
+        )
+        if matched_flag is not None:
+            sources[criterion] = matched_flag.id
+        elif intake is not None:
+            sources[criterion] = intake.id
+    return sources
+
+
 def trigger_score(db: Session, patient_id: str) -> Score:
     """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
     criteria rules are evaluated from the patient's intake answers and the clinical
@@ -341,6 +447,14 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         {"description": signal.description, "source_id": signal.fhir_resource_id}
         for signal in extracted_signals
     )
+    conflicting_labels = _conflicting_labels(resources)
+    criterion_sources = _criterion_source_ids(
+        criteria_met=criteria_met,
+        intake=intake,
+        red_flags=red_flags,
+        resource_evidence=resource_evidence,
+        extracted_signals=extracted_signals,
+    )
     score = db.get(Score, patient.id)
     if score is None:
         score = Score(patient_id=patient.id, created_at=datetime.now(UTC))
@@ -348,6 +462,9 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     score.tier = tier
     score.reason = reason
     score.top_evidence = top_evidence
+    score.evidence_for = top_evidence
+    score.evidence_against = _evidence_against(conflicting_labels)
+    score.conflicting_labels = conflicting_labels
     score.suggested_workup = (
         _missing_data_needs(criteria_met)
         if tier == "Insufficient history"
@@ -364,6 +481,7 @@ def trigger_score(db: Session, patient_id: str) -> Score:
                 patient_id=patient.id,
                 criterion=criterion,
                 met=criteria_met[criterion],
+                source_id=criterion_sources.get(criterion),
             )
         )
     db.flush()
