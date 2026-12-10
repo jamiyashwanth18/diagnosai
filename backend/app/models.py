@@ -215,6 +215,23 @@ class IntakeResponse(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 
+class ShareLink(Base):
+    """A shareable link/QR token for a persona's case (US-012, AC-030).
+
+    Issued only once the persona's own invite token has been shown to own that
+    persona (AC-030, TC-141) and its visit-prep sheet is ready (AC-030, TC-142);
+    resolving the token reaches the persona's case summary for an authenticated
+    clinician (AC-031).
+    """
+
+    __tablename__ = "share_links"
+
+    token: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    invite_token: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
 class Persona(Base):
     """A synthetic persona an invite link offers for selection (AC-007, AC-008).
 

@@ -26,6 +26,16 @@ function renderScreen() {
   );
 }
 
+function renderSharedScreen(token: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/shared/${token}`]}>
+      <Routes>
+        <Route path="/shared/:token" element={<Screen />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 describe("CaseSummary", () => {
   beforeEach(() => {
     vi.mocked(api.GET).mockReset();
@@ -276,5 +286,68 @@ describe("CaseSummary", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Tier lowered to Low")).not.toBeInTheDocument();
+  });
+
+  it("[AC-030] creating a share link calls the share endpoint and shows the link and QR code", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        shareUrl: "https://diagnosai.app/shared/tok-123",
+        qrPayload: "data:image/png;base64,abc",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Share"));
+    await user.click(await screen.findByText("Create a share link"));
+
+    expect(api.POST).toHaveBeenCalledWith("/patients/{patient_id}/share", {
+      params: { path: { patient_id: "hero-01" } },
+      body: { inviteToken: "hero-01" },
+    });
+    expect(await screen.findByText("https://diagnosai.app/shared/tok-123")).toBeInTheDocument();
+    expect(screen.getByAltText("QR code for this case")).toBeInTheDocument();
+  });
+
+  it("[AC-030] shows an error message when the share link cannot be created", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError(
+        { detail: "The visit-prep sheet is not ready yet, so this case cannot be shared." },
+        409,
+      ),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Share"));
+    await user.click(await screen.findByText("Create a share link"));
+
+    expect(
+      await screen.findByText(
+        "The visit-prep sheet is not ready yet, so this case cannot be shared.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-031] resolving a shared token reaches the case summary for that persona", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        personaId: "hero-03",
+        tier: "Moderate",
+        reason: null,
+        criteria: [],
+        topEvidence: [],
+        suggestedWorkup: [],
+      }),
+    );
+    renderSharedScreen("tok-123");
+
+    expect(await screen.findByText("Dana Whitfield, hero-03")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/shared/{token}", {
+      params: { path: { token: "tok-123" } },
+    });
+    expect(screen.getByText("Moderate")).toBeInTheDocument();
   });
 });

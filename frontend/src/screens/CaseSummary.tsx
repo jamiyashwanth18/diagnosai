@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import React from "react";
 
+import { useParams } from "react-router-dom";
+
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
@@ -432,6 +434,7 @@ const Rule = ({ className }) => (
 
 export default function Screen() {
   const navigate = useNavigate();
+  const { token } = useParams();
   const [idx, setIdx] = React.useState(0);
   const [tab, setTab] = React.useState("evidence");
   const [open, setOpen] = React.useState(null);
@@ -452,9 +455,17 @@ export default function Screen() {
   const [fresh, setFresh] = React.useState(false);
   const [resourceDetail, setResourceDetail] = React.useState(null);
   const [summary, setSummary] = React.useState({ status: "loading", data: null });
+  const [shareState, setShareState] = React.useState("idle");
+  const [shareData, setShareData] = React.useState(null);
+  const [shareError, setShareError] = React.useState("");
   const timer = React.useRef(null);
 
-  const c = CASES[idx];
+  // AC-031: once a shared token has resolved, the persona it names is what this screen
+  // shows, in place of the worklist's current case, until a different token is opened.
+  const c = token
+    ? (summary.status === "ready" && CASES.find((item) => item.id === summary.data.personaId)) ||
+      CASES[0]
+    : CASES[idx];
   const outcome = outcomes[c.id];
   // AC-043: whether the tier was actually lowered comes from the workup-outcome
   // endpoint's own answer, not a client-side guess at the backend's rule.
@@ -501,6 +512,7 @@ export default function Screen() {
   // AC-033, AC-035: the tier and the ASAS/SPARTAN criteria shown come from the
   // rules-plus-model engine's own result, fetched fresh for the current patient.
   React.useEffect(() => {
+    if (token) return undefined;
     let cancelled = false;
     setSummary({ status: "loading", data: null });
     (async () => {
@@ -513,7 +525,41 @@ export default function Screen() {
     return () => {
       cancelled = true;
     };
-  }, [c.id]);
+  }, [c.id, token]);
+
+  // AC-031: a shared link or QR code resolves to the persona's case summary once the
+  // clinician opening it is authenticated.
+  React.useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+    setSummary({ status: "loading", data: null });
+    (async () => {
+      const { data, error } = await api.GET("/shared/{token}", { params: { path: { token } } });
+      if (cancelled) return;
+      setSummary(error || !data ? { status: "error", data: null } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // AC-030: the share link and QR code come from the share endpoint, not a client-side
+  // guess at the token or the image it encodes.
+  const createShare = async () => {
+    setShareState("busy");
+    setShareError("");
+    const { data, error } = await api.POST("/patients/{patient_id}/share", {
+      params: { path: { patient_id: c.id } },
+      body: { inviteToken: c.id },
+    });
+    if (error || !data) {
+      setShareError((error && error.detail) || "Could not create the share link. Try again.");
+      setShareState("error");
+      return;
+    }
+    setShareData(data);
+    setShareState("ready");
+  };
 
   const go = (d) => {
     clearTimeout(timer.current);
@@ -841,6 +887,7 @@ export default function Screen() {
           { key: "criteria", label: "ASAS / SPARTAN" },
           { key: "workup", label: "Suggested workup" },
           { key: "decision", label: "Decision and outcome" },
+          { key: "share", label: "Share" },
         ]}
         active={tab}
         onChange={(k) => {
@@ -1167,6 +1214,45 @@ export default function Screen() {
               ) : null}
             </Frame>
           </div>
+        ) : null}
+
+        {tab === "share" ? (
+          <Frame>
+            <h2 className="text-[12px]" style={HEAD}>
+              Share this case
+            </h2>
+            <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }}>
+              Create a link and a QR code so a clinician can open this case once they sign in.
+            </p>
+            {shareState === "idle" ? (
+              <Button className="mt-4" onClick={createShare}>
+                Create a share link
+              </Button>
+            ) : shareState === "busy" ? (
+              <p className="mt-4 text-[14px]" style={{ color: MUTED }} aria-live="polite">
+                Creating the share link…
+              </p>
+            ) : shareState === "error" ? (
+              <>
+                <p className="mt-4 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                  {shareError}
+                </p>
+                <Button className="mt-3" onClick={createShare}>
+                  Try again
+                </Button>
+              </>
+            ) : (
+              <div className="ds-in mt-4">
+                <p className="text-[14px] leading-6">
+                  Link for your clinician:{" "}
+                  <a href={shareData.shareUrl} style={{ color: brand.primaryColor }}>
+                    {shareData.shareUrl}
+                  </a>
+                </p>
+                <img className="mt-4" alt="QR code for this case" src={shareData.qrPayload} />
+              </div>
+            )}
+          </Frame>
         ) : null}
       </div>
 

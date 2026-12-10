@@ -22,11 +22,14 @@ from app.errors import (
     invalid_claims_format,
     invalid_ingest_format,
     invalid_invite_link,
+    invite_token_not_authorized_for_patient,
     llm_credential_missing,
     patient_not_flagged,
     patient_not_found,
     reason_required,
+    share_token_not_found,
     unsupported_resource_type,
+    visit_prep_not_ready,
 )
 from app.models import (
     CriteriaResult,
@@ -39,6 +42,7 @@ from app.models import (
     Patient,
     Persona,
     Score,
+    ShareLink,
     TimelineItem,
     WorkupOutcome,
 )
@@ -1133,3 +1137,53 @@ def list_invite_personas(db: Session, token: str) -> list[Persona]:
     if not token or db.get(InviteLink, token) is None:
         raise invalid_invite_link()
     return list(db.scalars(select(Persona).where(Persona.invite_token == token)).all())
+
+
+def _invite_token_owns_patient(db: Session, invite_token: str, patient_id: str) -> bool:
+    """Whether `invite_token` names a persona that leads into `patient_id` (AC-030):
+    a token is never enough on its own to share any patient's case, only the one its
+    own persona is bound to (TC-141).
+    """
+    return (
+        db.scalars(
+            select(Persona.id).where(
+                Persona.invite_token == invite_token, Persona.patient_id == patient_id
+            )
+        ).first()
+        is not None
+    )
+
+
+def create_share_link(db: Session, patient_id: str, invite_token: str) -> ShareLink:
+    """Issue a shareable link/QR token for a persona's case (US-012, AC-030).
+
+    Refuses with invite_token_not_authorized_for_patient() unless `invite_token` names
+    a persona bound to this patient (TC-141), and with visit_prep_not_ready() until the
+    patient has completed intake, so the visit-prep sheet it is meant to share actually
+    exists (TC-142).
+    """
+    patient = get_patient_or_404(db, patient_id)
+    if not invite_token or not _invite_token_owns_patient(db, invite_token, patient.id):
+        raise invite_token_not_authorized_for_patient()
+    if _latest_intake(db, patient.id) is None:
+        raise visit_prep_not_ready()
+    link = ShareLink(
+        token=uuid4().hex,
+        patient_id=patient.id,
+        invite_token=invite_token,
+        created_at=datetime.now(UTC),
+    )
+    db.add(link)
+    db.flush()
+    db.commit()
+    return link
+
+
+def resolve_share_token(db: Session, token: str) -> ShareLink:
+    """The ShareLink a share token names, or raise share_token_not_found() for a
+    missing or unknown token (AC-031, TC-146).
+    """
+    link = db.get(ShareLink, token) if token else None
+    if link is None:
+        raise share_token_not_found()
+    return link

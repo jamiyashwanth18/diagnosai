@@ -79,6 +79,7 @@ export default function App() {
       <Route element={<Shell />}>
         <Route path="/worklist" element={<Worklist />} />
         <Route path="/case-summary" element={<CaseSummary />} />
+        <Route path="/shared/:token" element={<CaseSummary />} />
         <Route path="/health-story" element={<HealthStory />} />
         <Route path="/intake" element={<Intake />} />
         <Route path="/console" element={<Console />} />

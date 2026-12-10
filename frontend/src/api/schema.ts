@@ -297,6 +297,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Share */
+        post: operations["create_share_patients__patient_id__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve Shared Case */
+        get: operations["resolve_shared_case_shared__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -535,6 +569,53 @@ export interface components {
              * @default []
              */
             criteria: components["schemas"]["CriteriaResultOut"][];
+        };
+        /**
+         * ShareRequest
+         * @description The invite token the patient's own session is scoped to (AC-030); the share
+         *     service refuses to create a link for a persona this token is not bound to.
+         */
+        ShareRequest: {
+            /** Invitetoken */
+            inviteToken: string;
+        };
+        /**
+         * ShareResponse
+         * @description The shareable link and QR payload issued for a persona's case (AC-030).
+         */
+        ShareResponse: {
+            /** Shareurl */
+            shareUrl: string;
+            /** Qrpayload */
+            qrPayload: string;
+        };
+        /**
+         * SharedCaseResponse
+         * @description What an authenticated clinician reaches by resolving a share token (AC-031):
+         *     the persona's case summary, with the persona it belongs to.
+         */
+        SharedCaseResponse: {
+            /** Tier */
+            tier?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Criteria
+             * @default []
+             */
+            criteria: components["schemas"]["CriteriaResultOut"][];
+            /**
+             * Topevidence
+             * @default []
+             */
+            topEvidence: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Suggestedworkup
+             * @default []
+             */
+            suggestedWorkup: components["schemas"]["WorkupItemOut"][];
+            /** Personaid */
+            personaId: string;
         };
         /**
          * StubResponse
@@ -1299,6 +1380,100 @@ export interface operations {
                 };
             };
             /** @description The invite link is not valid. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_share_patients__patient_id__share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareResponse"];
+                };
+            };
+            /** @description That invite token is not authorized to share this patient's case. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The visit-prep sheet is not ready yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_shared_case_shared__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedCaseResponse"];
+                };
+            };
+            /** @description No share link was found with that token. */
             404: {
                 headers: {
                     [name: string]: unknown;

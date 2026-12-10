@@ -171,6 +171,29 @@ class InvitePersonasResponse(ApiModel):
     personas: list[PersonaOut]
 
 
+class ShareRequest(ApiModel):
+    """The invite token the patient's own session is scoped to (AC-030); the share
+    service refuses to create a link for a persona this token is not bound to.
+    """
+
+    invite_token: str
+
+
+class ShareResponse(ApiModel):
+    """The shareable link and QR payload issued for a persona's case (AC-030)."""
+
+    share_url: str
+    qr_payload: str
+
+
+class SharedCaseResponse(CaseSummaryResponse):
+    """What an authenticated clinician reaches by resolving a share token (AC-031):
+    the persona's case summary, with the persona it belongs to.
+    """
+
+    persona_id: str
+
+
 class UserCreate(ApiModel):
     email: str
     role: str

@@ -62,3 +62,21 @@ def patient_not_flagged() -> HTTPException:
         status.HTTP_409_CONFLICT,
         "This patient is not currently flagged, so no workup outcome can be recorded.",
     )
+
+
+def invite_token_not_authorized_for_patient() -> HTTPException:
+    return HTTPException(
+        status.HTTP_403_FORBIDDEN,
+        "That invite token is not authorized to share this patient's case.",
+    )
+
+
+def visit_prep_not_ready() -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        "The visit-prep sheet is not ready yet, so this case cannot be shared.",
+    )
+
+
+def share_token_not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "No share link was found with that token.")
