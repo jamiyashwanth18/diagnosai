@@ -87,9 +87,10 @@ def get_patient_or_404(db: Session, patient_id: str) -> Patient:
 
 
 # The environment variable the configured LLM API credential is read from (US-025,
-# AC-062). Named after the LLM provider's own SDK (`anthropic`), already in
-# requirements.txt, and documented in .env.example.
-LLM_CREDENTIAL_ENV_VAR = "ANTHROPIC_API_KEY"
+# AC-062), documented in .env.example. The underlying call is to the Anthropic SDK
+# (`anthropic`, already in requirements.txt), but the credential itself is named after
+# the role it plays here (the LLM used for signal extraction), not the vendor.
+LLM_CREDENTIAL_ENV_VAR = "LLM_API_KEY"
 
 # Only these resource types' free text ever reaches extraction (AC-060); a report's
 # imaging pixels are never processed (AC-061, NFR-017).
@@ -258,6 +259,40 @@ def get_case_summary(db: Session, patient_id: str) -> Score:
     if score is None:
         score = trigger_score(db, patient_id)
     return score
+
+
+# Generic, non-diagnostic prompts for the visit-prep sheet: they never name a disease or
+# cite the engine's own findings, only invite the patient to describe what they notice
+# (AC-027, NFR-009).
+_VISIT_PREP_QUESTIONS = (
+    "Has anything changed since your last visit?",
+    "Are your symptoms better, the same, or worse than before?",
+    "Is there anything you would like your clinician to know before your visit?",
+)
+
+
+def get_visit_prep(db: Session, patient_id: str) -> dict:
+    """The patient-facing visit-prep sheet: a plain-language timeline, the patterns in
+    what the patient has already told us, and questions to think about before the visit
+    (US-013). Built only from the patient's own timeline and intake answers, never from
+    the scoring engine, so a risk score, risk tier or named likely disease is never
+    included here even once one has been computed for this patient (AC-027, NFR-009).
+    """
+    get_patient_or_404(db, patient_id)
+    entries = get_timeline(db, patient_id)
+    timeline = [{"date": entry["date"], "description": entry["summary"]} for entry in entries]
+    patterns: list[str] = []
+    intake = db.scalars(
+        select(IntakeResponse)
+        .where(IntakeResponse.patient_id == patient_id)
+        .order_by(IntakeResponse.created_at.desc())
+    ).first()
+    if intake is not None:
+        patterns.append(f"Morning stiffness: {intake.stiffness}")
+        patterns.append(f"Night pain: {intake.night_pain}")
+        patterns.append(f"Response to NSAIDs: {intake.nsaid_response}")
+        patterns.append(f"Family history: {intake.family_history}")
+    return {"timeline": timeline, "patterns": patterns, "questions": list(_VISIT_PREP_QUESTIONS)}
 
 
 def record_intake_answer(
@@ -449,9 +484,14 @@ def _resource_clinical_date(resource: FhirResource) -> datetime | None:
     return None
 
 
-# A bare demographic Patient resource describes the patient, not a clinical event, so it
-# never appears as its own timeline entry (AC-018, TC-085).
-_NON_TIMELINE_RESOURCE_TYPES = ("Patient",)
+def _ensure_utc(value: datetime) -> datetime:
+    """A stored timestamp back as UTC-aware, however it round-tripped through the
+    database (a timezone-naive column loses its offset on read): every stored
+    timestamp is written with datetime.now(UTC), so a naive value read back is always
+    UTC, never local time. Without this, a client reading the date back gets no
+    offset and cannot compare it against its own UTC clock (AC-019, TC-083).
+    """
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def get_timeline(db: Session, patient_id: str) -> list[dict]:
@@ -461,14 +501,15 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
     Each record/claim is dated by its own clinical event date when its data carries one
     (AC-018, AC-019), falling back to its ingestion timestamp otherwise; a patient-reported
     item is always dated by when it was submitted, never a date parsed from its answer
-    text (AC-019).
+    text (AC-019). Every FHIR R4 resource type a persona is ingested with, including its
+    Patient resource, is represented and retrievable (AC-013).
     """
     get_patient_or_404(db, patient_id)
     entries: list[dict] = []
     for item in db.scalars(select(TimelineItem).where(TimelineItem.patient_id == patient_id)).all():
         entries.append(
             {
-                "date": item.occurred_at,
+                "date": _ensure_utc(item.occurred_at),
                 "source": item.source,
                 "summary": item.summary,
                 "question": item.question,
@@ -480,16 +521,13 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
     for resource in db.scalars(
         select(FhirResource).where(FhirResource.patient_id == patient_id)
     ).all():
-        if resource.resource_type in _NON_TIMELINE_RESOURCE_TYPES:
-            continue
-
         if resource.source == SOURCE_PATIENT_REPORTED:
             date = resource.created_at
         else:
             date = _resource_clinical_date(resource) or resource.created_at
         entries.append(
             {
-                "date": date,
+                "date": _ensure_utc(date),
                 "source": source_label(resource.source),
                 "summary": _fhir_resource_summary(resource),
                 "question": None,

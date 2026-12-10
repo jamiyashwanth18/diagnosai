@@ -34,6 +34,7 @@ from app.services import (
     get_decision,
     get_fhir_resource,
     get_timeline,
+    get_visit_prep,
     list_patients,
     record_decision,
     record_intake_submission,
@@ -75,6 +76,19 @@ class PatientOut(ApiModel):
 
 class PatientsResponse(ApiModel):
     patients: list[PatientOut]
+
+
+# The visit-prep sheet: plain-language only, never the scoring engine's own tier,
+# score or named likely disease (AC-027, NFR-009).
+class VisitPrepTimelineItemOut(ApiModel):
+    date: datetime
+    description: str
+
+
+class VisitPrepResponse(ApiModel):
+    timeline: list[VisitPrepTimelineItemOut]
+    patterns: list[str]
+    questions: list[str]
 
 
 @router.get("")
@@ -141,6 +155,19 @@ def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Timeli
             for entry in items
         ],
         gaps=[TimelineGapOut(**gap) for gap in compute_timeline_gaps(items)],
+    )
+
+
+@router.get(
+    "/{patient_id}/visit-prep",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def visit_prep(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> VisitPrepResponse:
+    content = get_visit_prep(db, patient_id)
+    return VisitPrepResponse(
+        timeline=[VisitPrepTimelineItemOut(**item) for item in content["timeline"]],
+        patterns=content["patterns"],
+        questions=content["questions"],
     )
 
 
