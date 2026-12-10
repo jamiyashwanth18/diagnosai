@@ -143,6 +143,44 @@ describe("CaseSummary", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-041] shows 'Insufficient history', never 'Low', for the insufficient-history persona", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Next case in the worklist"));
+    await user.click(screen.getByLabelText("Next case in the worklist"));
+
+    expect(await screen.findByText("Owen Marsh, hero-05")).toBeInTheDocument();
+    expect(await screen.findByText("Insufficient history")).toBeInTheDocument();
+    expect(screen.queryByText("Low")).not.toBeInTheDocument();
+  });
+
+  it("[AC-042] shows a clear 'what we need' list of the missing data for an Insufficient history result", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Next case in the worklist"));
+    await user.click(screen.getByLabelText("Next case in the worklist"));
+
+    expect(await screen.findByText("What we need")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Symptom intake answers. Two of nine questions are answered, stiffness and night pain are both blank.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Any sacroiliac or lumbar imaging report. None is reachable."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("HLA-B27. Never ordered by the current provider."),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Claims before Jun 2026 from the prior payer, Meridian Health Plan."),
+    ).toBeInTheDocument();
+  });
+
   it("[AC-035] lists the ASAS/SPARTAN criteria that are met and missing", async () => {
     vi.mocked(api.GET).mockResolvedValue(
       apiOk({
