@@ -253,6 +253,32 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     return score
 
 
+# A negative workup outcome lowers a patient's tier by one step rather than clearing it
+# outright (AC-043): a Low tier has nowhere lower to go.
+_LOWERED_TIER = {"High": "Medium", "Medium": "Low", "Low": "Low"}
+
+
+def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
+    """Record a negative workup outcome (HLA-B27, CRP, MRI) for a previously flagged
+    patient: lowers the tier internally by one step and marks the patient's visit-prep
+    sheet to carry a non-alarming post-workup update (US-018, AC-043; US-013, AC-032).
+
+    Never exposes the outcome's own clinical detail, the tier, or a disease name to the
+    patient side (AC-027, NFR-009): only the `lowered_by_workup` flag is set here, and
+    `get_visit_prep` turns that into one fixed, plain-language sentence.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    score = db.get(Score, patient.id)
+    if score is None:
+        score = trigger_score(db, patient.id)
+    score.tier = _LOWERED_TIER.get(score.tier, score.tier)
+    score.lowered_by_workup = True
+    score.created_at = datetime.now(UTC)
+    db.flush()
+    db.commit()
+    return score
+
+
 def get_case_summary(db: Session, patient_id: str) -> Score:
     get_patient_or_404(db, patient_id)
     score = db.get(Score, patient_id)
@@ -268,6 +294,14 @@ _VISIT_PREP_QUESTIONS = (
     "Has anything changed since your last visit?",
     "Are your symptoms better, the same, or worse than before?",
     "Is there anything you would like your clinician to know before your visit?",
+)
+
+# The one fixed, non-alarming sentence shown once a negative workup outcome has lowered
+# a patient's tier internally (AC-032): plain language only, never the outcome's own
+# clinical detail, a risk score, a tier or a disease name (AC-027, NFR-009).
+_POST_WORKUP_UPDATE_MESSAGE = (
+    "Good news: your recent follow-up results came back reassuring, and nothing "
+    "concerning was found. There is nothing further you need to do right now."
 )
 
 
@@ -292,7 +326,16 @@ def get_visit_prep(db: Session, patient_id: str) -> dict:
         patterns.append(f"Night pain: {intake.night_pain}")
         patterns.append(f"Response to NSAIDs: {intake.nsaid_response}")
         patterns.append(f"Family history: {intake.family_history}")
-    return {"timeline": timeline, "patterns": patterns, "questions": list(_VISIT_PREP_QUESTIONS)}
+    score = db.get(Score, patient_id)
+    post_workup_update = (
+        _POST_WORKUP_UPDATE_MESSAGE if score is not None and score.lowered_by_workup else None
+    )
+    return {
+        "timeline": timeline,
+        "patterns": patterns,
+        "questions": list(_VISIT_PREP_QUESTIONS),
+        "post_workup_update": post_workup_update,
+    }
 
 
 def record_intake_answer(

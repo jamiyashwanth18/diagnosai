@@ -85,6 +85,10 @@ class Score(Base):
     top_evidence: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     suggested_workup: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+    # Set once a clinician has recorded a negative workup outcome for this patient
+    # (US-018, AC-043): the tier above has already been lowered accordingly, and the
+    # visit-prep sheet shows a non-alarming post-workup update (AC-027, AC-032).
+    lowered_by_workup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class FhirResource(Base):
