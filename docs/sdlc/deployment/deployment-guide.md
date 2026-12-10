@@ -25,9 +25,9 @@ Pushes to `main` run `.github/workflows/deploy.yml`, which builds the API image 
 
 **Database:** PostgreSQL · app
 
-**Version:** 795f4ca502ad
+**Version:** 288d5204d41c
 
-**Commit:** `795f4ca`
+**Commit:** `288d520`
 
 **Finished:** 2026-12-10
 <!-- sdlc:auto:end live -->

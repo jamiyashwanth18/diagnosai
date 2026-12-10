@@ -3,6 +3,16 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 288d5204d41c — 2026-12-10
+
+**Commit:** `288d520`
+
+**Delivered:**
+- US-013: Non-alarming post-workup patient update
+- US-016: Look-alike handling with named alternative
+- US-022: One-page case summary
+- US-027: Ingest-to-summary demo run
+
 ## 795f4ca502ad — 2026-12-10
 
 **Commit:** `795f4ca`
