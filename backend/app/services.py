@@ -18,11 +18,21 @@ from app.errors import (
     ingest_job_not_found,
     invalid_claims_format,
     invalid_ingest_format,
+    invalid_invite_link,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
-from app.models import Decision, FhirResource, IngestJob, Patient, Score, TimelineItem
+from app.models import (
+    Decision,
+    FhirResource,
+    IngestJob,
+    InviteLink,
+    Patient,
+    Persona,
+    Score,
+    TimelineItem,
+)
 
 SERVICES = {
     "redis": "REDIS_URL",
@@ -530,3 +540,14 @@ def get_ingest_job(db: Session, job_id: str) -> IngestJob:
     if job is None:
         raise ingest_job_not_found()
     return job
+
+
+def list_invite_personas(db: Session, token: str) -> list[Persona]:
+    """The synthetic personas a valid invite link offers (AC-007), or raise
+    invalid_invite_link() for a missing, empty or unknown token (AC-009). Each persona
+    leads into its own patient's data only (AC-008, NFR-008); this never discloses
+    which personas exist for an invalid token.
+    """
+    if not token or db.get(InviteLink, token) is None:
+        raise invalid_invite_link()
+    return list(db.scalars(select(Persona).where(Persona.invite_token == token)).all())

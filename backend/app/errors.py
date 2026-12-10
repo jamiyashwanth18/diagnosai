@@ -44,3 +44,7 @@ def invalid_claims_format() -> HTTPException:
 
 def ingest_job_not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "No ingest job was found with that id.")
+
+
+def invalid_invite_link() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "That invite link is not valid.")

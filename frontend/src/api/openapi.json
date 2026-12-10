@@ -642,6 +642,51 @@
         }
       }
     },
+    "/invite/{token}/personas": {
+      "get": {
+        "tags": [
+          "Invite"
+        ],
+        "summary": "List Invite Personas",
+        "operationId": "list_invite_personas_invite__token__personas_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePersonasResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The invite link is not valid."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -954,6 +999,22 @@
         "type": "object",
         "title": "IntakeAnswerResponse"
       },
+      "InvitePersonasResponse": {
+        "properties": {
+          "personas": {
+            "items": {
+              "$ref": "#/components/schemas/PersonaOut"
+            },
+            "type": "array",
+            "title": "Personas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personas"
+        ],
+        "title": "InvitePersonasResponse"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -1046,6 +1107,30 @@
           "patients"
         ],
         "title": "PatientsResponse"
+      },
+      "PersonaOut": {
+        "properties": {
+          "personaId": {
+            "type": "string",
+            "title": "Personaid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "patientId": {
+            "type": "string",
+            "title": "Patientid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personaId",
+          "label",
+          "patientId"
+        ],
+        "title": "PersonaOut",
+        "description": "A synthetic persona an invite link offers, with the patient it leads to."
       },
       "ScoreTriggerResponse": {
         "properties": {

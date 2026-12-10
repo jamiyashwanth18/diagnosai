@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invite/{token}/personas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Invite Personas */
+        get: operations["list_invite_personas_invite__token__personas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -364,6 +381,11 @@ export interface components {
              */
             saved: boolean;
         };
+        /** InvitePersonasResponse */
+        InvitePersonasResponse: {
+            /** Personas */
+            personas: components["schemas"]["PersonaOut"][];
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -397,6 +419,18 @@ export interface components {
         PatientsResponse: {
             /** Patients */
             patients: components["schemas"]["PatientOut"][];
+        };
+        /**
+         * PersonaOut
+         * @description A synthetic persona an invite link offers, with the patient it leads to.
+         */
+        PersonaOut: {
+            /** Personaid */
+            personaId: string;
+            /** Label */
+            label: string;
+            /** Patientid */
+            patientId: string;
         };
         /** ScoreTriggerResponse */
         ScoreTriggerResponse: {
@@ -894,6 +928,44 @@ export interface operations {
                 };
             };
             /** @description No ingest job was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invite_personas_invite__token__personas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePersonasResponse"];
+                };
+            };
+            /** @description The invite link is not valid. */
             404: {
                 headers: {
                     [name: string]: unknown;

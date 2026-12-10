@@ -103,6 +103,18 @@ class StubResponse(ApiModel):
     detail: str = "Scaffolded from the approved API spec; no behaviour yet."
 
 
+class PersonaOut(ApiModel):
+    """A synthetic persona an invite link offers, with the patient it leads to."""
+
+    persona_id: str
+    label: str
+    patient_id: str
+
+
+class InvitePersonasResponse(ApiModel):
+    personas: list[PersonaOut]
+
+
 class UserCreate(ApiModel):
     email: str
     role: str
