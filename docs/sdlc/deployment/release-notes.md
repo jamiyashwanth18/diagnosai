@@ -3,6 +3,17 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## d94109f54d0e — 2026-12-10
+
+**Commit:** `d94109f`
+
+**Delivered:**
+- US-007: Merged chronological timeline
+- US-008: Timeline drill-down to source
+- US-009: One-question-per-screen symptom intake
+- US-010: Intake stays within the CDS patient boundary
+- US-025: Extract signals from report and note text
+
 ## 1359e981400f — 2026-12-10
 
 **Commit:** `1359e98`
