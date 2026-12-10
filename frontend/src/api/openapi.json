@@ -100,6 +100,32 @@
         ]
       }
     },
+    "/patients": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "List Patients Endpoint",
+        "operationId": "list_patients_endpoint_patients_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/patients/{patient_id}/score": {
       "post": {
         "tags": [
@@ -298,6 +324,115 @@
         }
       }
     },
+    "/patients/{patient_id}/resources/{resource_id}": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Get Resource",
+        "operationId": "get_resource_patients__patient_id__resources__resource_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Resource Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FhirResourceOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient or FHIR resource was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}": {
+      "delete": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Delete Patient Endpoint",
+        "operationId": "delete_patient_endpoint_patients__patient_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StubResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/patients/{patient_id}/decision": {
       "post": {
         "tags": [
@@ -461,6 +596,150 @@
         }
       }
     },
+    "/ingest": {
+      "post": {
+        "tags": [
+          "Ingestion"
+        ],
+        "summary": "Ingest",
+        "operationId": "ingest_ingest_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_ingest_ingest_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid FHIR R4 bundle or claims file format."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ingest/{job_id}": {
+      "get": {
+        "tags": [
+          "Ingestion"
+        ],
+        "summary": "Ingest Status",
+        "operationId": "ingest_status_ingest__job_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestJobStatusResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No ingest job was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/invite/{token}/personas": {
+      "get": {
+        "tags": [
+          "Invite"
+        ],
+        "summary": "List Invite Personas",
+        "operationId": "list_invite_personas_invite__token__personas_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePersonasResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The invite link is not valid."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -484,6 +763,37 @@
   },
   "components": {
     "schemas": {
+      "Body_ingest_ingest_post": {
+        "properties": {
+          "bundle": {
+            "type": "string",
+            "format": "binary",
+            "title": "Bundle"
+          },
+          "claims": {
+            "type": "string",
+            "format": "binary",
+            "title": "Claims"
+          },
+          "persona": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle",
+          "claims"
+        ],
+        "title": "Body_ingest_ingest_post"
+      },
       "CaseSummaryResponse": {
         "properties": {
           "tier": {
@@ -623,6 +933,46 @@
         ],
         "title": "EvidenceItemOut"
       },
+      "FhirResourceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "patientId": {
+            "type": "string",
+            "title": "Patientid"
+          },
+          "resourceType": {
+            "type": "string",
+            "title": "Resourcetype"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "data": {
+            "type": "object",
+            "title": "Data"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "patientId",
+          "resourceType",
+          "source",
+          "data",
+          "createdAt"
+        ],
+        "title": "FhirResourceOut",
+        "description": "A stored canonical FHIR R4 resource, with the source tag it was read back with."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -635,6 +985,43 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "IngestJobStatusResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "IngestJobStatusResponse"
+      },
+      "IngestResponse": {
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "title": "Jobid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jobId"
+        ],
+        "title": "IngestResponse"
       },
       "IntakeAnswerRequest": {
         "properties": {
@@ -664,6 +1051,22 @@
         },
         "type": "object",
         "title": "IntakeAnswerResponse"
+      },
+      "InvitePersonasResponse": {
+        "properties": {
+          "personas": {
+            "items": {
+              "$ref": "#/components/schemas/PersonaOut"
+            },
+            "type": "array",
+            "title": "Personas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personas"
+        ],
+        "title": "InvitePersonasResponse"
       },
       "LoginRequest": {
         "properties": {
@@ -707,6 +1110,81 @@
         "type": "object",
         "title": "LogoutResponse"
       },
+      "PatientOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "personaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personaid"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "PatientOut"
+      },
+      "PatientsResponse": {
+        "properties": {
+          "patients": {
+            "items": {
+              "$ref": "#/components/schemas/PatientOut"
+            },
+            "type": "array",
+            "title": "Patients"
+          }
+        },
+        "type": "object",
+        "required": [
+          "patients"
+        ],
+        "title": "PatientsResponse"
+      },
+      "PersonaOut": {
+        "properties": {
+          "personaId": {
+            "type": "string",
+            "title": "Personaid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "patientId": {
+            "type": "string",
+            "title": "Patientid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personaId",
+          "label",
+          "patientId"
+        ],
+        "title": "PersonaOut",
+        "description": "A synthetic persona an invite link offers, with the patient it leads to."
+      },
       "ScoreTriggerResponse": {
         "properties": {
           "triggered": {
@@ -724,6 +1202,30 @@
           "tier"
         ],
         "title": "ScoreTriggerResponse"
+      },
+      "StubResponse": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "not_implemented"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": "Scaffolded from the approved API spec; no behaviour yet."
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint"
+        ],
+        "title": "StubResponse",
+        "description": "What a generated route returns until someone implements it.\n\nA stub that returns a typed body rather than raising keeps the service\nstartable and its OpenAPI document complete, so the frontend can be built\nagainst the agreed shape while the handlers are still being written."
       },
       "TimelineItemOut": {
         "properties": {
@@ -761,6 +1263,28 @@
               }
             ],
             "title": "Answer"
+          },
+          "resourceType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resourcetype"
+          },
+          "resourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resourceid"
           }
         },
         "type": "object",

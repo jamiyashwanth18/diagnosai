@@ -48,6 +48,11 @@ class Patient(Base):
     # The persona identifier an ingested bundle was uploaded under (AC-013); null for a
     # patient seeded outside the ingestion pipeline.
     persona_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # The supplied label for an ingested patient: "positive"/"negative" for a labeled
+    # metrics cohort patient (AC-011), or a descriptive persona label shown in patient
+    # management (AC-015); null for a patient ingested outside the cohort or with none
+    # supplied.
+    label: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class TimelineItem(Base):
@@ -128,3 +133,29 @@ class Decision(Base):
     decision: Mapped[str] = mapped_column(String(30), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class InviteLink(Base):
+    """A patient's invite link (US-003): its token names the personas it offers."""
+
+    __tablename__ = "invite_links"
+
+    token: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class Persona(Base):
+    """A synthetic persona an invite link offers for selection (AC-007, AC-008).
+
+    Selecting a persona leads into `patient_id`'s own patient experience, and only its
+    data (NFR-008); nothing here is shared across personas.
+    """
+
+    __tablename__ = "personas"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, nullable=False)
+    invite_token: Mapped[str] = mapped_column(
+        String(100), ForeignKey("invite_links.token"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)

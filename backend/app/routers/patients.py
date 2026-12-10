@@ -23,9 +23,11 @@ from app.schemas import (
     IntakeAnswerRequest,
     IntakeAnswerResponse,
     ScoreTriggerResponse,
+    StubResponse,
     WorkupItemOut,
 )
 from app.services import (
+    delete_patient,
     get_case_summary,
     get_decision,
     get_fhir_resource,
@@ -61,6 +63,9 @@ class TimelineResponse(ApiModel):
 class PatientOut(ApiModel):
     id: str
     persona_id: str | None = None
+    # The supplied label ("positive"/"negative") for a labeled metrics cohort patient
+    # (AC-011); null for a patient ingested outside the cohort.
+    label: str | None = None
 
 
 class PatientsResponse(ApiModel):
@@ -71,7 +76,10 @@ class PatientsResponse(ApiModel):
 def list_patients_endpoint(db: Annotated[Session, Depends(get_db)]) -> PatientsResponse:
     patients = list_patients(db)
     return PatientsResponse(
-        patients=[PatientOut(id=patient.id, persona_id=patient.persona_id) for patient in patients]
+        patients=[
+            PatientOut(id=patient.id, persona_id=patient.persona_id, label=patient.label)
+            for patient in patients
+        ]
     )
 
 
@@ -119,7 +127,10 @@ def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Timeli
     )
 
 
-@router.get("/{patient_id}/resources/{resource_id}")
+@router.get(
+    "/{patient_id}/resources/{resource_id}",
+    responses={404: {"description": "No patient or FHIR resource was found with that id."}},
+)
 def get_resource(
     patient_id: str, resource_id: str, db: Annotated[Session, Depends(get_db)]
 ) -> FhirResourceOut:
@@ -131,6 +142,21 @@ def get_resource(
         source=source_label(resource.source),
         data=resource.data,
         created_at=resource.created_at,
+    )
+
+
+@router.delete(
+    "/{patient_id}",
+    responses={404: {"description": "No patient was found with that id."}},
+)
+def delete_patient_endpoint(
+    patient_id: str, db: Annotated[Session, Depends(get_db)]
+) -> StubResponse:
+    delete_patient(db, patient_id)
+    return StubResponse(
+        endpoint="DELETE /patients/{patient_id}",
+        status="deleted",
+        detail="The patient and their associated records were removed.",
     )
 
 

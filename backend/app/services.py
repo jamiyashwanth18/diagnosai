@@ -10,18 +10,29 @@ import os
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.errors import (
     fhir_resource_not_found,
     ingest_job_not_found,
+    invalid_claims_format,
     invalid_ingest_format,
+    invalid_invite_link,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
-from app.models import Decision, FhirResource, IngestJob, Patient, Score, TimelineItem
+from app.models import (
+    Decision,
+    FhirResource,
+    IngestJob,
+    InviteLink,
+    Patient,
+    Persona,
+    Score,
+    TimelineItem,
+)
 
 SERVICES = {
     "redis": "REDIS_URL",
@@ -330,7 +341,25 @@ def list_fhir_resources(db: Session, patient_id: str) -> list[FhirResource]:
 
 
 def list_patients(db: Session) -> list[Patient]:
-    return list(db.scalars(select(Patient)).all())
+    """Patients ingested through the pipeline (AC-015): every ingested patient carries the
+    persona identifier it was uploaded under, so a patient seeded outside ingestion (a
+    persona-select demo patient, or a stub scoring fixture) never appears here.
+    """
+    return list(db.scalars(select(Patient).where(Patient.persona_id.is_not(None))).all())
+
+
+def delete_patient(db: Session, patient_id: str) -> None:
+    """Remove a patient and every record associated with them (AC-017), so they no
+    longer appear in the patient list, the worklist, or their own timeline.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    db.execute(delete(FhirResource).where(FhirResource.patient_id == patient.id))
+    db.execute(delete(TimelineItem).where(TimelineItem.patient_id == patient.id))
+    db.execute(delete(Score).where(Score.patient_id == patient.id))
+    db.execute(delete(Decision).where(Decision.patient_id == patient.id))
+    db.delete(patient)
+    db.flush()
+    db.commit()
 
 
 def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
@@ -357,32 +386,166 @@ def _parse_bundle_resources(bundle_text: str) -> list[tuple[str, dict]]:
     return resources
 
 
-def _parse_claim_rows(claims_text: str) -> list[dict]:
-    return list(csv.DictReader(io.StringIO(claims_text)))
+# Required columns of a persona's claims CSV. A cohort's claims file shares the same
+# columns; each row's persona is read from its claim_id, which is formatted as
+# "{persona_id}-claim-{n}" (the same convention a single-persona claims file uses).
+_CLAIM_COLUMNS = {"claim_id", "service_date", "code", "amount"}
+_CLAIM_ID_PERSONA_SEPARATOR = "-claim-"
+
+# Where a cohort bundle's Patient resource carries its persona identifier (the same
+# identifier-system convention a single-persona bundle already tags its patient with,
+# urn:persona) and its supplied label, carried as a FHIR extension: a metrics label
+# ("positive"/"negative", AC-011) or a descriptive persona label shown in patient
+# management (AC-015). Either way it is free text supplied with the bundle, not a fixed
+# set this pipeline enforces.
+_PERSONA_IDENTIFIER_SYSTEM = "urn:persona"
+_COHORT_LABEL_URL_FRAGMENT = "cohort-label"
 
 
-def ingest_persona(db: Session, persona_id: str, bundle_text: str, claims_text: str) -> IngestJob:
-    """Ingest a persona's FHIR bundle and claims file into the canonical data model
-    (US-005). Processing runs synchronously, so the returned job is already completed.
+def _parse_claim_rows(claims_text: str, required_columns: set[str]) -> list[dict]:
+    """The claim rows of a claims CSV, or raise invalid_claims_format().
+
+    Checked against `required_columns` before anything is written to the database, so a
+    malformed claims file never leaves a partial record (AC-012, NFR-015).
+    """
+    try:
+        reader = csv.DictReader(io.StringIO(claims_text))
+        rows = list(reader)
+    except csv.Error:
+        raise invalid_claims_format() from None
+    fieldnames = set(reader.fieldnames or [])
+    if not required_columns <= fieldnames:
+        raise invalid_claims_format()
+    for row in rows:
+        if any(value is None for value in row.values()):
+            raise invalid_claims_format()
+    return rows
+
+
+def _identifier_value(resource: dict, system: str) -> str | None:
+    for identifier in resource.get("identifier") or []:
+        if isinstance(identifier, dict) and identifier.get("system") == system:
+            value = identifier.get("value")
+            if isinstance(value, str) and value:
+                return value
+    return None
+
+
+def _extension_value(resource: dict, url_fragment: str) -> str | None:
+    for extension in resource.get("extension") or []:
+        if not isinstance(extension, dict):
+            continue
+        if url_fragment in (extension.get("url") or ""):
+            value = extension.get("valueCode")
+            if isinstance(value, str) and value:
+                return value
+    return None
+
+
+def _parse_cohort_bundle(bundle_text: str) -> list[dict]:
+    """The per-patient entries of a labeled metrics cohort bundle, or raise
+    invalid_ingest_format(). Every Patient resource must carry a persona identifier and,
+    when present, a supplied label of "positive" or "negative" (AC-011); every other
+    resource must reference one of those patients. Checked in full before anything is
+    written, so a malformed cohort bundle never leaves a partial record (NFR-015).
     """
     resources = _parse_bundle_resources(bundle_text)
-    claim_rows = _parse_claim_rows(claims_text)
-
-    patient = Patient(
-        id=str(uuid4()),
-        persona_id=persona_id,
-        history_status="sufficient",
-        created_at=datetime.now(UTC),
-    )
-    db.add(patient)
-    db.flush()
+    patients: dict[str, dict] = {}
+    order: list[str] = []
     for resource_type, resource in resources:
-        store_fhir_resource(db, patient.id, resource_type, SOURCE_RECORD, resource)
-    for row in claim_rows:
-        store_fhir_resource(db, patient.id, "Procedure", SOURCE_INSURANCE_CLAIM, row)
+        if resource_type != "Patient":
+            continue
+        persona_id = _identifier_value(resource, _PERSONA_IDENTIFIER_SYSTEM)
+        if not persona_id:
+            raise invalid_ingest_format()
+        label = _extension_value(resource, _COHORT_LABEL_URL_FRAGMENT)
+        ref = f"Patient/{resource.get('id')}"
+        patients[ref] = {"persona_id": persona_id, "label": label, "resources": []}
+        order.append(ref)
+    if not patients:
+        raise invalid_ingest_format()
+    for resource_type, resource in resources:
+        if resource_type == "Patient":
+            continue
+        subject = resource.get("subject")
+        ref = subject.get("reference") if isinstance(subject, dict) else None
+        entry = patients.get(ref)
+        if entry is None:
+            raise invalid_ingest_format()
+        entry["resources"].append((resource_type, resource))
+    return [patients[ref] for ref in order]
+
+
+def _parse_cohort_claim_rows(claims_text: str, persona_ids: set[str]) -> dict[str, list[dict]]:
+    """Cohort claim rows grouped by persona_id, or raise invalid_claims_format() when a
+    row's claim_id names a persona outside the bundle (checked before any write,
+    NFR-015). Each row's persona is read from its claim_id prefix (persona_id-claim-n),
+    the same convention a single-persona claims file uses for its own claim_id values.
+    """
+    rows = _parse_claim_rows(claims_text, _CLAIM_COLUMNS)
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        claim_id = row.get("claim_id") or ""
+        persona_id = claim_id.split(_CLAIM_ID_PERSONA_SEPARATOR)[0]
+        if not persona_id or persona_id not in persona_ids:
+            raise invalid_claims_format()
+        grouped.setdefault(persona_id, []).append(row)
+    return grouped
+
+
+def ingest_persona(
+    db: Session, persona_id: str | None, bundle_text: str, claims_text: str
+) -> IngestJob:
+    """Ingest a persona's FHIR bundle and claims file into the canonical data model
+    (US-005), or, when `persona_id` is omitted, a labeled metrics cohort bundle carrying
+    several patients of its own (AC-011). Processing runs synchronously, so the returned
+    job is already completed. Every file is fully parsed and validated before any row is
+    written, so an invalid bundle or claims file leaves no partial record (AC-012,
+    NFR-015).
+    """
+    if persona_id:
+        resources = _parse_bundle_resources(bundle_text)
+        claim_rows = _parse_claim_rows(claims_text, _CLAIM_COLUMNS)
+
+        patient = Patient(
+            id=str(uuid4()),
+            persona_id=persona_id,
+            history_status="sufficient",
+            created_at=datetime.now(UTC),
+        )
+        db.add(patient)
+        db.flush()
+        for resource_type, resource in resources:
+            store_fhir_resource(db, patient.id, resource_type, SOURCE_RECORD, resource)
+        for row in claim_rows:
+            store_fhir_resource(db, patient.id, "Procedure", SOURCE_INSURANCE_CLAIM, row)
+        job_persona_id = persona_id
+    else:
+        cohort_entries = _parse_cohort_bundle(bundle_text)
+        claims_by_persona = _parse_cohort_claim_rows(
+            claims_text, {entry["persona_id"] for entry in cohort_entries}
+        )
+        for entry in cohort_entries:
+            patient = Patient(
+                id=str(uuid4()),
+                persona_id=entry["persona_id"],
+                label=entry["label"],
+                history_status="sufficient",
+                created_at=datetime.now(UTC),
+            )
+            db.add(patient)
+            db.flush()
+            for resource_type, resource in entry["resources"]:
+                store_fhir_resource(db, patient.id, resource_type, SOURCE_RECORD, resource)
+            for row in claims_by_persona.get(entry["persona_id"], []):
+                store_fhir_resource(db, patient.id, "Procedure", SOURCE_INSURANCE_CLAIM, row)
+        job_persona_id = ",".join(entry["persona_id"] for entry in cohort_entries)[:100]
 
     job = IngestJob(
-        id=str(uuid4()), persona_id=persona_id, status="completed", created_at=datetime.now(UTC)
+        id=str(uuid4()),
+        persona_id=job_persona_id,
+        status="completed",
+        created_at=datetime.now(UTC),
     )
     db.add(job)
     db.flush()
@@ -395,3 +558,14 @@ def get_ingest_job(db: Session, job_id: str) -> IngestJob:
     if job is None:
         raise ingest_job_not_found()
     return job
+
+
+def list_invite_personas(db: Session, token: str) -> list[Persona]:
+    """The synthetic personas a valid invite link offers (AC-007), or raise
+    invalid_invite_link() for a missing, empty or unknown token (AC-009). Each persona
+    leads into its own patient's data only (AC-008, NFR-008); this never discloses
+    which personas exist for an invalid token.
+    """
+    if not token or db.get(InviteLink, token) is None:
+        raise invalid_invite_link()
+    return list(db.scalars(select(Persona).where(Persona.invite_token == token)).all())

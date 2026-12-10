@@ -1,6 +1,7 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import React from "react";
+import { useLocation } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
@@ -320,9 +321,13 @@ const Tag = ({ src }) => {
 
 export default function Screen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // AC-008: a persona picked on the invite link's persona-select screen arrives here
+  // through the navigation, already chosen, so this screen never offers any other persona.
+  const selected = location.state || null;
   const [linkValid, setLinkValid] = React.useState(true);
-  const [personaId, setPersonaId] = React.useState(null);
-  const [loading, setLoading] = React.useState(false);
+  const [personaId, setPersonaId] = React.useState(selected?.personaId ?? null);
+  const [loading, setLoading] = React.useState(Boolean(selected?.personaId));
   const [tab, setTab] = React.useState("story");
   const [filter, setFilter] = React.useState("all");
   const [share, setShare] = React.useState("idle");
@@ -346,7 +351,28 @@ export default function Screen() {
     return () => clearTimeout(t);
   }, [copied]);
 
-  const persona = PERSONAS.find((p) => p.id === personaId) || null;
+  const mockPersona = PERSONAS.find((p) => p.id === personaId) || null;
+  // NFR-008: a persona the demo mock data does not know about (a real one, picked through
+  // the invite link) still shows, built from only what was selected -- never another
+  // persona's data.
+  const persona =
+    mockPersona ||
+    (personaId && selected?.personaId === personaId
+      ? {
+          id: selected.personaId,
+          name: selected.label || "Your health story",
+          sub: "",
+          meta: "",
+          badge: "",
+          synced: "",
+          span: "",
+          story: null,
+          patterns: [],
+          questions: [],
+          ruledOut: null,
+          timeline: [],
+        }
+      : null);
   const pick = (item) => {
     setPersonaId(item.id);
     setLoading(true);

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { NavLink, Navigate, Outlet, Route, Routes } from "react-router-dom";
 
 import SignIn from "@/screens/SignIn";
+import PersonaSelect from "@/screens/PersonaSelect";
 import Worklist from "@/screens/Worklist";
 import CaseSummary from "@/screens/CaseSummary";
 import HealthStory from "@/screens/HealthStory";
@@ -74,6 +75,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/sign-in" element={<SignIn />} />
+      <Route path="/invite/:token" element={<PersonaSelect />} />
       <Route element={<Shell />}>
         <Route path="/worklist" element={<Worklist />} />
         <Route path="/case-summary" element={<CaseSummary />} />

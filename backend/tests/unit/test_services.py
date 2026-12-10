@@ -16,13 +16,17 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.errors import patient_not_found
-from app.models import Patient, Score, TimelineItem
+from app.models import Decision, FhirResource, Patient, Score, TimelineItem
 from app.services import (
     _tier_for,
+    delete_patient,
     get_decision,
+    get_fhir_resource,
     get_worklist,
+    list_patients,
     record_decision,
     record_intake_answer,
+    store_fhir_resource,
     trigger_score,
 )
 
@@ -144,3 +148,51 @@ def test_ac067_worklist_is_sorted_high_first_with_insufficient_history_kept_apar
     assert total == 2
     assert [row["patient_id"] for row in insufficient_rows] == ["PT-INSUFFICIENT"]
     assert all(row["patient_id"] != "PT-INSUFFICIENT" for row in rows)
+
+
+def test_ac015_list_patients_shows_persona_identifier_and_label_where_present(
+    db: Session,
+) -> None:
+    db.add(
+        Patient(
+            id="PT-6",
+            persona_id="PERSONA-006",
+            label="positive",
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.add(Patient(id="PT-7", persona_id="PERSONA-007", created_at=datetime.now(UTC)))
+    db.flush()
+
+    patients = {patient.id: patient for patient in list_patients(db)}
+
+    assert patients["PT-6"].persona_id == "PERSONA-006"
+    assert patients["PT-6"].label == "positive"
+    assert patients["PT-7"].persona_id == "PERSONA-007"
+    assert patients["PT-7"].label is None
+
+
+def test_ac017_deleting_a_patient_removes_the_patient_and_their_records(db: Session) -> None:
+    _add_patient(db, "PT-8")
+    _add_timeline_item(db, "PT-8", is_red_flag=True)
+    store_fhir_resource(db, "PT-8", "Condition", "record", {"resourceType": "Condition"})
+    trigger_score(db, "PT-8")
+    record_decision(db, "PT-8", "agree", "Will order HLA-B27 and CRP.")
+
+    delete_patient(db, "PT-8")
+
+    assert db.get(Patient, "PT-8") is None
+    assert db.query(TimelineItem).filter(TimelineItem.patient_id == "PT-8").count() == 0
+    assert db.query(FhirResource).filter(FhirResource.patient_id == "PT-8").count() == 0
+    assert db.query(Score).filter(Score.patient_id == "PT-8").count() == 0
+    assert db.query(Decision).filter(Decision.patient_id == "PT-8").count() == 0
+    with pytest.raises(HTTPException) as excinfo:
+        get_fhir_resource(db, "PT-8", "does-not-exist")
+    assert excinfo.value.status_code == patient_not_found().status_code
+
+
+def test_ac017_deleting_an_unknown_patient_is_rejected(db: Session) -> None:
+    with pytest.raises(HTTPException) as excinfo:
+        delete_patient(db, "does-not-exist")
+
+    assert excinfo.value.status_code == patient_not_found().status_code

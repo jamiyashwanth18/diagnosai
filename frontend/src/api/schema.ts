@@ -58,6 +58,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Patients Endpoint */
+        get: operations["list_patients_endpoint_patients_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/patients/{patient_id}/score": {
         parameters: {
             query?: never;
@@ -126,6 +143,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/resources/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Resource */
+        get: operations["get_resource_patients__patient_id__resources__resource_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/patients/{patient_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Patient Endpoint */
+        delete: operations["delete_patient_endpoint_patients__patient_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/patients/{patient_id}/decision": {
         parameters: {
             query?: never;
@@ -161,6 +212,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ingest */
+        post: operations["ingest_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ingest/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ingest Status */
+        get: operations["ingest_status_ingest__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invite/{token}/personas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Invite Personas */
+        get: operations["list_invite_personas_invite__token__personas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -185,6 +287,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Body_ingest_ingest_post */
+        Body_ingest_ingest_post: {
+            /**
+             * Bundle
+             * Format: binary
+             */
+            bundle: string;
+            /**
+             * Claims
+             * Format: binary
+             */
+            claims: string;
+            /** Persona */
+            persona?: string | null;
+        };
         /** CaseSummaryResponse */
         CaseSummaryResponse: {
             /** Tier */
@@ -228,10 +345,43 @@ export interface components {
             /** Sourceid */
             sourceId?: string | null;
         };
+        /**
+         * FhirResourceOut
+         * @description A stored canonical FHIR R4 resource, with the source tag it was read back with.
+         */
+        FhirResourceOut: {
+            /** Id */
+            id: string;
+            /** Patientid */
+            patientId: string;
+            /** Resourcetype */
+            resourceType: string;
+            /** Source */
+            source: string;
+            /** Data */
+            data: Record<string, never>;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** IngestJobStatusResponse */
+        IngestJobStatusResponse: {
+            /** Status */
+            status: string;
+            /** Step */
+            step?: string | null;
+        };
+        /** IngestResponse */
+        IngestResponse: {
+            /** Jobid */
+            jobId: string;
         };
         /** IntakeAnswerRequest */
         IntakeAnswerRequest: {
@@ -247,6 +397,11 @@ export interface components {
              * @default true
              */
             saved: boolean;
+        };
+        /** InvitePersonasResponse */
+        InvitePersonasResponse: {
+            /** Personas */
+            personas: components["schemas"]["PersonaOut"][];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -268,6 +423,32 @@ export interface components {
              */
             revoked: boolean;
         };
+        /** PatientOut */
+        PatientOut: {
+            /** Id */
+            id: string;
+            /** Personaid */
+            personaId?: string | null;
+            /** Label */
+            label?: string | null;
+        };
+        /** PatientsResponse */
+        PatientsResponse: {
+            /** Patients */
+            patients: components["schemas"]["PatientOut"][];
+        };
+        /**
+         * PersonaOut
+         * @description A synthetic persona an invite link offers, with the patient it leads to.
+         */
+        PersonaOut: {
+            /** Personaid */
+            personaId: string;
+            /** Label */
+            label: string;
+            /** Patientid */
+            patientId: string;
+        };
         /** ScoreTriggerResponse */
         ScoreTriggerResponse: {
             /**
@@ -277,6 +458,28 @@ export interface components {
             triggered: boolean;
             /** Tier */
             tier: string;
+        };
+        /**
+         * StubResponse
+         * @description What a generated route returns until someone implements it.
+         *
+         *     A stub that returns a typed body rather than raising keeps the service
+         *     startable and its OpenAPI document complete, so the frontend can be built
+         *     against the agreed shape while the handlers are still being written.
+         */
+        StubResponse: {
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Status
+             * @default not_implemented
+             */
+            status: string;
+            /**
+             * Detail
+             * @default Scaffolded from the approved API spec; no behaviour yet.
+             */
+            detail: string;
         };
         /** TimelineItemOut */
         TimelineItemOut: {
@@ -293,6 +496,10 @@ export interface components {
             question?: string | null;
             /** Answer */
             answer?: string | null;
+            /** Resourcetype */
+            resourceType?: string | null;
+            /** Resourceid */
+            resourceId?: string | null;
         };
         /** TimelineResponse */
         TimelineResponse: {
@@ -417,6 +624,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogoutResponse"];
+                };
+            };
+        };
+    };
+    list_patients_endpoint_patients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientsResponse"];
                 };
             };
         };
@@ -549,6 +776,83 @@ export interface operations {
             };
         };
     };
+    get_resource_patients__patient_id__resources__resource_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FhirResourceOut"];
+                };
+            };
+            /** @description No patient or FHIR resource was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_patient_endpoint_patients__patient_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StubResponse"];
+                };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_decision_patients__patient_id__decision_get: {
         parameters: {
             query?: never;
@@ -635,6 +939,122 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorklistResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_ingest_ingest_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestResponse"];
+                };
+            };
+            /** @description Invalid FHIR R4 bundle or claims file format. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_status_ingest__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestJobStatusResponse"];
+                };
+            };
+            /** @description No ingest job was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invite_personas_invite__token__personas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePersonasResponse"];
+                };
+            };
+            /** @description The invite link is not valid. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
