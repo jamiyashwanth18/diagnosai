@@ -55,3 +55,10 @@ def llm_credential_missing() -> HTTPException:
         status.HTTP_503_SERVICE_UNAVAILABLE,
         "No LLM API credential is configured, so signal extraction cannot run.",
     )
+
+
+def patient_not_flagged() -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        "This patient is not currently flagged, so no workup outcome can be recorded.",
+    )

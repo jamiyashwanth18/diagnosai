@@ -446,19 +446,21 @@ export default function Screen() {
   const [outcomes, setOutcomes] = React.useState({});
   const [outcomeOpen, setOutcomeOpen] = React.useState(false);
   const [pending, setPending] = React.useState(null);
+  const [outcomeSubmitting, setOutcomeSubmitting] = React.useState(false);
+  const [outcomeError, setOutcomeError] = React.useState("");
   const [scoring, setScoring] = React.useState("idle");
   const [fresh, setFresh] = React.useState(false);
   const [resourceDetail, setResourceDetail] = React.useState(null);
+  const [summary, setSummary] = React.useState({ status: "loading", data: null });
   const timer = React.useRef(null);
 
   const c = CASES[idx];
   const outcome = outcomes[c.id];
-  const ruledOut =
-    outcome &&
-    outcome.hla_b27 === "Negative" &&
-    outcome.crp.indexOf("Negative") === 0 &&
-    outcome.mri === "Negative";
-  const tier = ruledOut ? "Low" : c.tier;
+  // AC-043: whether the tier was actually lowered comes from the workup-outcome
+  // endpoint's own answer, not a client-side guess at the backend's rule.
+  const ruledOut = Boolean(outcome && outcome.tierLowered);
+  const scoredTier = summary.status === "ready" ? summary.data.tier : null;
+  const tier = ruledOut ? "Low" : scoredTier || c.tier;
   const decision = decisions[c.id];
 
   React.useEffect(() => () => clearTimeout(timer.current), []);
@@ -496,6 +498,23 @@ export default function Screen() {
     };
   }, [open, c.id]);
 
+  // AC-033, AC-035: the tier and the ASAS/SPARTAN criteria shown come from the
+  // rules-plus-model engine's own result, fetched fresh for the current patient.
+  React.useEffect(() => {
+    let cancelled = false;
+    setSummary({ status: "loading", data: null });
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/case-summary", {
+        params: { path: { patient_id: c.id } },
+      });
+      if (cancelled) return;
+      setSummary(error || !data ? { status: "error", data: null } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [c.id]);
+
   const go = (d) => {
     clearTimeout(timer.current);
     setIdx((idx + d + CASES.length) % CASES.length);
@@ -504,6 +523,7 @@ export default function Screen() {
     setEditing(false);
     setOutcomeOpen(false);
     setPending(null);
+    setOutcomeError("");
     setScoring("idle");
     setFresh(false);
   };
@@ -532,99 +552,108 @@ export default function Screen() {
   const evFor = c.evidence.filter((e) => e.dir === "for");
   const evAgainst = c.evidence.filter((e) => e.dir === "against");
 
-  const EvidenceList = ({ items }) => (
-    <ul className="divide-y" style={{ borderColor: "rgba(18,32,28,0.12)" }}>
-      {items.map((e) => (
-        <li key={e.id} className="py-3">
-          <button
-            type="button"
-            className="ds-f flex w-full items-start gap-3 text-left"
-            aria-expanded={open === e.id}
-            onClick={() => setOpen(open === e.id ? null : e.id)}
-          >
-            <span
-              className="mt-1 h-2 w-2 shrink-0 rotate-45"
-              style={{ backgroundColor: brand.accentColor }}
-              aria-hidden="true"
-            />
-            <span className="flex-1">
-              <span className="block text-[15px] leading-6">{e.text}</span>
-              <span
-                className="mt-1 block text-[13px]"
-                style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-              >
-                {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
-              </span>
-              {e.conflict ? (
-                <span
-                  className="mt-2 block px-3 py-2 text-[13px] leading-5"
-                  style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}
-                >
-                  Conflicting label on file: <strong>{e.conflict}</strong>. {e.conflictNote}
-                </span>
-              ) : null}
-            </span>
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className="mt-1 shrink-0 transition-transform duration-150"
-              style={{ transform: open === e.id ? "rotate(180deg)" : "none" }}
-            />
-          </button>
-          {open === e.id ? (
-            <div
-              className="ds-in mt-3 ml-5 p-4"
-              style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE_2 }}
+  // Stable across renders that don't touch open/resourceDetail/c: an inline component
+  // recreated on every render would unmount and remount its buttons whenever unrelated
+  // state (such as the case-summary fetch below) settles, dropping an in-flight click.
+  const EvidenceList = React.useCallback(
+    ({ items }) => (
+      <ul className="divide-y" style={{ borderColor: "rgba(18,32,28,0.12)" }}>
+        {items.map((e) => (
+          <li key={e.id} className="py-3">
+            <button
+              type="button"
+              className="ds-f flex w-full items-start gap-3 text-left"
+              aria-expanded={open === e.id}
+              onClick={() => setOpen(open === e.id ? null : e.id)}
             >
-              <h4 className="text-[11px]" style={HEAD}>
-                Source record
-              </h4>
-              {!resourceDetail || resourceDetail.status === "loading" ? (
-                <p
-                  className="mt-2 text-[14px] leading-6"
-                  style={{ color: MUTED }}
-                  aria-live="polite"
+              <span
+                className="mt-1 h-2 w-2 shrink-0 rotate-45"
+                style={{ backgroundColor: brand.accentColor }}
+                aria-hidden="true"
+              />
+              <span className="flex-1">
+                <span className="block text-[15px] leading-6">{e.text}</span>
+                <span
+                  className="mt-1 block text-[13px]"
+                  style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
                 >
-                  Loading the source record…
-                </p>
-              ) : resourceDetail.status === "error" ? (
-                <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
-                  Could not load the source record. Try again.
-                </p>
-              ) : (
-                <>
-                  <p className="mt-2 text-[14px] leading-6">“{e.res.snippet}”</p>
-                  <dl
-                    className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
+                  {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
+                </span>
+                {e.conflict ? (
+                  <span
+                    className="mt-2 block px-3 py-2 text-[13px] leading-5"
+                    style={{ border: "1px solid " + brand.accentColor, color: brand.primaryColor }}
                   >
-                    <dt style={{ color: MUTED }}>Resource</dt>
-                    <dd className="col-span-2">
-                      {resourceDetail.data.resourceType}, {resourceDetail.data.id}
-                    </dd>
-                    <dt style={{ color: MUTED }}>Date</dt>
-                    <dd className="col-span-2">{e.res.date}</dd>
-                    <dt style={{ color: MUTED }}>Source origin</dt>
-                    <dd className="col-span-2">{resourceDetail.data.source}</dd>
-                  </dl>
-                </>
-              )}
-              <Button
-                className="mt-4"
-                variant="secondary"
-                onClick={() =>
-                  navigate("health-story", {
-                    state: { personaId: c.id, label: c.name, patientId: c.id },
-                  })
-                }
+                    Conflicting label on file: <strong>{e.conflict}</strong>. {e.conflictNote}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+                className="mt-1 shrink-0 transition-transform duration-150"
+                style={{ transform: open === e.id ? "rotate(180deg)" : "none" }}
+              />
+            </button>
+            {open === e.id ? (
+              <div
+                className="ds-in mt-3 ml-5 p-4"
+                style={{ border: "1px solid " + brand.accentColor, backgroundColor: SURFACE_2 }}
               >
-                <FileText size={14} aria-hidden="true" /> Open in the timeline
-              </Button>
-            </div>
-          ) : null}
-        </li>
-      ))}
-    </ul>
+                <h4 className="text-[11px]" style={HEAD}>
+                  Source record
+                </h4>
+                {!resourceDetail || resourceDetail.status === "loading" ? (
+                  <p
+                    className="mt-2 text-[14px] leading-6"
+                    style={{ color: MUTED }}
+                    aria-live="polite"
+                  >
+                    Loading the source record…
+                  </p>
+                ) : resourceDetail.status === "error" ? (
+                  <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                    Could not load the source record. Try again.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-2 text-[14px] leading-6">“{e.res.snippet}”</p>
+                    <dl
+                      className="mt-3 grid grid-cols-3 gap-y-1 text-[13px]"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      <dt style={{ color: MUTED }}>Resource</dt>
+                      <dd className="col-span-2">
+                        {resourceDetail.data.resourceType}, {resourceDetail.data.id}
+                      </dd>
+                      <dt style={{ color: MUTED }}>Date</dt>
+                      <dd className="col-span-2">{e.res.date}</dd>
+                      <dt style={{ color: MUTED }}>Source origin</dt>
+                      <dd className="col-span-2">{resourceDetail.data.source}</dd>
+                    </dl>
+                  </>
+                )}
+                <Button
+                  className="mt-4"
+                  variant="secondary"
+                  onClick={() =>
+                    navigate("health-story", {
+                      state: { personaId: c.id, label: c.name, patientId: c.id },
+                    })
+                  }
+                >
+                  <FileText size={14} aria-hidden="true" /> Open in the timeline
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    ),
+    // navigate is a fresh wrapper each render (useNavigate, lib/navigate.ts) but always
+    // calls the same underlying router navigate, so it is safe to leave out here: including
+    // it would invalidate this memo, and the remount that follows, on every render.
+    [open, resourceDetail, c],
   );
 
   return (
@@ -712,12 +741,22 @@ export default function Screen() {
             <p className="text-[11px]" style={{ ...HEAD, color: MUTED }}>
               Risk tier
             </p>
-            <p
-              className="mt-3 inline-flex items-center gap-3 px-6 py-3 text-[28px]"
-              style={tierBox}
-            >
-              <TierIcon size={20} aria-hidden="true" /> {tier}
-            </p>
+            {summary.status === "loading" ? (
+              <p className="mt-3 text-[14px]" style={{ color: MUTED }} aria-live="polite">
+                Loading the risk tier…
+              </p>
+            ) : summary.status === "error" ? (
+              <p className="mt-3 text-[14px]" style={{ color: MUTED }} role="alert">
+                Could not load the risk tier. Try again.
+              </p>
+            ) : (
+              <p
+                className="mt-3 inline-flex items-center gap-3 px-6 py-3 text-[28px]"
+                style={tierBox}
+              >
+                <TierIcon size={20} aria-hidden="true" /> {tier}
+              </p>
+            )}
             {ruledOut ? (
               <p className="mx-auto mt-3 max-w-xl text-[13px]" style={{ color: MUTED }}>
                 Lowered from {c.tier} after a negative workup was recorded.
@@ -849,25 +888,44 @@ export default function Screen() {
             <p className="mt-2 text-[14px]" style={{ color: MUTED }}>
               Filter by status to see only what is still open.
             </p>
-            <div className="mt-4">
-              <DataTable
-                columns={[
-                  { key: "criterion_name", label: "Criterion" },
-                  { key: "status", label: "Status" },
-                  { key: "detail", label: "Detail" },
-                ]}
-                rows={c.criteria.map((r, i) => ({
-                  id: c.id + "-cr-" + i,
-                  criterion_name: r[0],
-                  status: r[1],
-                  detail: r[2],
-                }))}
-                searchKeys={["criterion_name", "detail"]}
-                filterKey="status"
-                pageSize={8}
-                emptyText="No criterion matches that filter."
-              />
-            </div>
+            {summary.status === "loading" ? (
+              <p className="mt-4 text-[14px]" style={{ color: MUTED }} aria-live="polite">
+                Loading the criteria…
+              </p>
+            ) : summary.status === "error" ? (
+              <p className="mt-4 text-[14px]" style={{ color: MUTED }} role="alert">
+                Could not load the criteria. Try again.
+              </p>
+            ) : (
+              <div className="mt-4">
+                <DataTable
+                  columns={[
+                    { key: "criterion_name", label: "Criterion" },
+                    { key: "status", label: "Status" },
+                    { key: "detail", label: "Detail" },
+                  ]}
+                  rows={
+                    (summary.data.criteria || []).length
+                      ? summary.data.criteria.map((r, i) => ({
+                          id: c.id + "-cr-" + i,
+                          criterion_name: r.criterion,
+                          status: r.met ? "Met" : "Missing",
+                          detail: "",
+                        }))
+                      : c.criteria.map((r, i) => ({
+                          id: c.id + "-cr-" + i,
+                          criterion_name: r[0],
+                          status: r[1],
+                          detail: r[2],
+                        }))
+                  }
+                  searchKeys={["criterion_name", "detail"]}
+                  filterKey="status"
+                  pageSize={8}
+                  emptyText="No criterion matches that filter."
+                />
+              </div>
+            )}
           </Frame>
         ) : null}
 
@@ -1057,13 +1115,47 @@ export default function Screen() {
                         " to Low and regenerates the patient's update."
                       : "This is kept on the case and the tier stays at " + c.tier + "."}
                   </p>
+                  {outcomeError ? (
+                    <p className="mt-3 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                      {outcomeError}
+                    </p>
+                  ) : null}
                   <div className="mt-4 flex gap-3">
-                    <Button variant="secondary" onClick={() => setPending(null)}>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setPending(null);
+                        setOutcomeError("");
+                      }}
+                    >
                       Cancel
                     </Button>
                     <Button
-                      onClick={() => {
-                        setOutcomes({ ...outcomes, [c.id]: { ...pending, when: "Just now" } });
+                      disabled={outcomeSubmitting}
+                      onClick={async () => {
+                        setOutcomeSubmitting(true);
+                        setOutcomeError("");
+                        // AC-043: the outcome is captured, and the tier lowered, through the
+                        // workup-outcome endpoint, not a client-side guess at its rule.
+                        const { data, error } = await api.POST(
+                          "/patients/{patient_id}/workup-outcome",
+                          {
+                            params: { path: { patient_id: c.id } },
+                            body: { hlaB27: pending.hla_b27, crp: pending.crp, mri: pending.mri },
+                          },
+                        );
+                        setOutcomeSubmitting(false);
+                        if (error || !data) {
+                          setOutcomeError(
+                            (error && error.detail) ||
+                              "Could not record the workup outcome. Try again.",
+                          );
+                          return;
+                        }
+                        setOutcomes({
+                          ...outcomes,
+                          [c.id]: { ...pending, when: "Just now", tierLowered: data.tierLowered },
+                        });
                         setPending(null);
                         setOutcomeOpen(false);
                       }}

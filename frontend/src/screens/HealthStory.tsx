@@ -367,6 +367,8 @@ export default function Screen() {
   const [copied, setCopied] = React.useState(false);
   const [apiItems, setApiItems] = React.useState([]);
   const [timelineError, setTimelineError] = React.useState(false);
+  const [visitPrep, setVisitPrep] = React.useState(null);
+  const [visitPrepError, setVisitPrepError] = React.useState(false);
 
   React.useEffect(() => {
     if (!loading) return;
@@ -395,6 +397,30 @@ export default function Screen() {
         setApiItems(normalizeTimeline(data));
       }
       setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [personaId]);
+
+  // AC-028/AC-029: fetch the plain-language visit-prep sheet for a persona the demo mock
+  // data does not know (a real one, picked through the invite link). Contains no risk
+  // score, risk tier or named disease, by contract of the endpoint.
+  React.useEffect(() => {
+    if (!personaId || PERSONAS.some((p) => p.id === personaId)) return undefined;
+    let cancelled = false;
+    setVisitPrepError(false);
+    setVisitPrep(null);
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/visit-prep", {
+        params: { path: { patient_id: personaId } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setVisitPrepError(true);
+      } else {
+        setVisitPrep(data);
+      }
     })();
     return () => {
       cancelled = true;
@@ -754,7 +780,103 @@ export default function Screen() {
 
           {!loading && tab === "prep" && (
             <section className="mt-8" aria-label="Visit prep sheet">
-              {!persona.story ? (
+              {mockPersona ? (
+                !persona.story ? (
+                  <Empty
+                    title="Your visit-prep sheet starts with a check-in"
+                    description="It takes about ten minutes, one question per screen. Your answers join your story tagged 'You told us', and the sheet is written from there."
+                    action={
+                      <Button
+                        className="min-h-[44px] px-5 text-sm uppercase"
+                        style={primaryBtn}
+                        onClick={() => navigate("intake")}
+                      >
+                        Start the symptom check-in
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="space-y-8">
+                    {persona.ruledOut && (
+                      <Frame className="d-in">
+                        <div className="p-6 md:p-8" style={{ backgroundColor: brand.accentColor }}>
+                          <h3 className="uppercase text-base" style={HEAD}>
+                            What your workup settled
+                          </h3>
+                          <p
+                            className="mt-3 max-w-2xl text-base leading-relaxed"
+                            style={{ color: brand.primaryColor }}
+                          >
+                            {persona.ruledOut}
+                          </p>
+                        </div>
+                      </Frame>
+                    )}
+
+                    <div>
+                      <h3 className="uppercase text-base" style={HEAD}>
+                        In plain language
+                      </h3>
+                      <p className="mt-3 max-w-2xl text-base leading-relaxed">{persona.story}</p>
+                    </div>
+
+                    <Rule className="max-w-md" />
+
+                    <div className="grid gap-8 md:grid-cols-2">
+                      <div>
+                        <h3 className="uppercase text-base" style={HEAD}>
+                          Patterns worth raising
+                        </h3>
+                        <ul className="mt-4 space-y-4">
+                          {persona.patterns.map((p) => (
+                            <li
+                              key={p}
+                              className="border-l-2 pl-4 text-base leading-relaxed"
+                              style={{ borderColor: brand.accentColor }}
+                            >
+                              {p}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h3 className="uppercase text-base" style={HEAD}>
+                          Questions to ask
+                        </h3>
+                        <ul className="mt-4 space-y-4">
+                          {persona.questions.map((q) => (
+                            <li
+                              key={q}
+                              className="border-l-2 pl-4 text-base leading-relaxed"
+                              style={{ borderColor: brand.accentColor }}
+                            >
+                              {q}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+
+                    <p
+                      className="max-w-2xl border-t pt-5 text-sm leading-relaxed"
+                      style={{ ...muted, borderColor: hair }}
+                    >
+                      This sheet describes what is already in your records and what you told us. It
+                      gives no result and names no condition. Your clinician decides what it means.
+                    </p>
+                  </div>
+                )
+              ) : visitPrepError ? (
+                <p className="text-sm" style={muted}>
+                  Your visit-prep sheet did not load. Try again in a moment.
+                </p>
+              ) : !visitPrep ? (
+                <p className="text-sm" style={muted} aria-busy="true">
+                  Preparing your visit-prep sheet.
+                </p>
+              ) : visitPrep.timeline.length === 0 &&
+                visitPrep.patterns.length === 0 &&
+                visitPrep.questions.length === 0 ? (
                 <Empty
                   title="Your visit-prep sheet starts with a check-in"
                   description="It takes about ten minutes, one question per screen. Your answers join your story tagged 'You told us', and the sheet is written from there."
@@ -770,7 +892,7 @@ export default function Screen() {
                 />
               ) : (
                 <div className="space-y-8">
-                  {persona.ruledOut && (
+                  {visitPrep.postWorkupUpdate && (
                     <Frame className="d-in">
                       <div className="p-6 md:p-8" style={{ backgroundColor: brand.accentColor }}>
                         <h3 className="uppercase text-base" style={HEAD}>
@@ -780,7 +902,7 @@ export default function Screen() {
                           className="mt-3 max-w-2xl text-base leading-relaxed"
                           style={{ color: brand.primaryColor }}
                         >
-                          {persona.ruledOut}
+                          {visitPrep.postWorkupUpdate}
                         </p>
                       </div>
                     </Frame>
@@ -790,7 +912,17 @@ export default function Screen() {
                     <h3 className="uppercase text-base" style={HEAD}>
                       In plain language
                     </h3>
-                    <p className="mt-3 max-w-2xl text-base leading-relaxed">{persona.story}</p>
+                    <ul className="mt-3 space-y-3">
+                      {visitPrep.timeline.map((item) => (
+                        <li
+                          key={item.date + item.description}
+                          className="max-w-2xl text-base leading-relaxed"
+                        >
+                          <span style={muted}>{formatTimelineDate(item.date)}: </span>
+                          {item.description}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
 
                   <Rule className="max-w-md" />
@@ -801,7 +933,7 @@ export default function Screen() {
                         Patterns worth raising
                       </h3>
                       <ul className="mt-4 space-y-4">
-                        {persona.patterns.map((p) => (
+                        {visitPrep.patterns.map((p) => (
                           <li
                             key={p}
                             className="border-l-2 pl-4 text-base leading-relaxed"
@@ -817,7 +949,7 @@ export default function Screen() {
                         Questions to ask
                       </h3>
                       <ul className="mt-4 space-y-4">
-                        {persona.questions.map((q) => (
+                        {visitPrep.questions.map((q) => (
                           <li
                             key={q}
                             className="border-l-2 pl-4 text-base leading-relaxed"

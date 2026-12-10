@@ -15,6 +15,7 @@ import anthropic
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import scoring
 from app.errors import (
     fhir_resource_not_found,
     ingest_job_not_found,
@@ -22,11 +23,13 @@ from app.errors import (
     invalid_ingest_format,
     invalid_invite_link,
     llm_credential_missing,
+    patient_not_flagged,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
 from app.models import (
+    CriteriaResult,
     Decision,
     ExtractedSignal,
     FhirResource,
@@ -37,6 +40,7 @@ from app.models import (
     Persona,
     Score,
     TimelineItem,
+    WorkupOutcome,
 )
 
 SERVICES = {
@@ -50,13 +54,9 @@ def configured_services() -> dict[str, bool]:
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
 
 
-# Tiers, from the fewest red flags on a patient's timeline to the most. A tier is never
-# chosen from a patient's id: it always comes from what is actually on their timeline.
-_TIER_THRESHOLDS = (
-    (3, "High"),
-    (1, "Medium"),
-)
-
+# The suggested workup items shown for each tier the rules-plus-model engine can
+# produce (AC-033); "Insufficient history" instead gets its own "what we need" list,
+# built per patient by _missing_data_needs from the ASAS/SPARTAN criteria left unmet.
 _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
     "High": [
         {
@@ -65,18 +65,97 @@ _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
         },
         {"item": "CRP", "reason": "An elevated level corroborates an inflammatory process."},
     ],
-    "Medium": [
+    "Moderate": [
         {"item": "CRP", "reason": "Clarifies whether an inflammatory process is present."},
     ],
     "Low": [],
+    "Insufficient history": [],
+}
+
+# Named missing data behind each unmet ASAS/SPARTAN criterion (AC-042): shown as the
+# "what we need" list on an Insufficient history result, naming the specific data the
+# engine still needs rather than leaving the clinician with an empty workup list.
+_NEEDED_DATA_BY_CRITERION: dict[str, dict[str, str]] = {
+    "Inflammatory back pain": {
+        "item": "Symptom intake on stiffness and night pain",
+        "reason": "Neither intake question has been answered, so inflammatory back pain cannot be assessed.",
+    },
+    "Positive NSAID response": {
+        "item": "Symptom intake on NSAID response",
+        "reason": "The intake question on NSAID response is unanswered.",
+    },
+    "Family history of axSpA": {
+        "item": "Symptom intake on family history",
+        "reason": "The intake question on family history is unanswered.",
+    },
+    "Elevated inflammatory markers (CRP)": {
+        "item": "A CRP lab result",
+        "reason": "No CRP result is reachable on this patient's record.",
+    },
+    "Imaging or clinical evidence of sacroiliitis": {
+        "item": "A sacroiliac or lumbar imaging report",
+        "reason": "No imaging report or clinical finding of sacroiliitis is reachable.",
+    },
+    "Peripheral or extra-articular manifestation": {
+        "item": "Symptom intake body map",
+        "reason": "No body region has been marked on the intake body map.",
+    },
 }
 
 
-def _tier_for(red_flag_count: int) -> str:
-    for threshold, tier in _TIER_THRESHOLDS:
-        if red_flag_count >= threshold:
-            return tier
-    return "Low"
+def _missing_data_needs(criteria_met: dict[str, bool]) -> list[dict[str, str]]:
+    """The "what we need" list for an Insufficient history result (AC-042): the named
+    missing data behind each ASAS/SPARTAN criterion the patient does not yet meet.
+    """
+    return [
+        _NEEDED_DATA_BY_CRITERION[name]
+        for name in scoring.CRITERIA
+        if not criteria_met.get(name, False)
+    ]
+
+
+def _has_sacroiliitis_evidence(
+    red_flags: list[TimelineItem], extracted_signals: list[ExtractedSignal]
+) -> bool:
+    """Imaging or clinical evidence of sacroiliitis already found on the patient's
+    record (one of the ASAS/SPARTAN criteria, AC-035): a red-flag timeline finding, or
+    an LLM-extracted signal naming sacroiliitis.
+    """
+    if red_flags:
+        return True
+    return any("sacroiliitis" in signal.description.lower() for signal in extracted_signals)
+
+
+# A keyword in a red-flag timeline finding's own wording to the other ASAS/SPARTAN
+# criterion it already evidences (AC-035): a patient whose history was entered
+# directly as red-flag clinical findings (never through intake, for example a patient
+# seeded with an existing merged clinical timeline) still has the criteria that
+# wording supports counted, the same way an intake answer or extracted signal does.
+_RED_FLAG_CRITERION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Inflammatory back pain": ("back pain", "stiffness"),
+    "Positive NSAID response": ("nsaid",),
+    "Family history of axSpA": ("family history",),
+    "Elevated inflammatory markers (CRP)": ("crp",),
+    "Peripheral or extra-articular manifestation": ("peripheral", "extra-articular"),
+}
+
+
+def _red_flag_criteria_met(red_flags: list[TimelineItem]) -> dict[str, bool]:
+    """Which of the non-sacroiliitis ASAS/SPARTAN criteria a patient's red-flag
+    timeline findings already evidence by their own wording (AC-035)."""
+    summaries = [item.summary.lower() for item in red_flags]
+    return {
+        criterion: any(keyword in summary for summary in summaries for keyword in keywords)
+        for criterion, keywords in _RED_FLAG_CRITERION_KEYWORDS.items()
+    }
+
+
+def _latest_intake(db: Session, patient_id: str) -> IntakeResponse | None:
+    return db.scalars(
+        select(IntakeResponse)
+        .where(IntakeResponse.patient_id == patient_id)
+        .order_by(IntakeResponse.created_at.desc())
+    ).first()
 
 
 def get_patient_or_404(db: Session, patient_id: str) -> Patient:
@@ -215,24 +294,43 @@ def extract_signals(db: Session, patient_id: str) -> list[ExtractedSignal]:
 
 
 def trigger_score(db: Session, patient_id: str) -> Score:
-    """(Re)score a patient from the red flags already recorded on their timeline,
-    plus any signal the LLM extraction service pulls from their report/note text
-    (US-025, AC-060).
+    """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
+    criteria rules are evaluated from the patient's intake answers and the clinical
+    evidence already found on their record (red-flag timeline findings, an elevated
+    CRP lab result, and any signal the LLM extraction service pulls from their
+    report/note text, US-025, AC-060), then combined with the static pre-trained model
+    artifact for inference only (AC-034) to produce a single tier (AC-033).
+
+    Re-scoring unchanged data always reproduces the identical tier and criteria
+    (AC-034): nothing here fits or updates the model, and the criteria rules are pure
+    functions of the patient's current intake answers and evidence.
     """
     patient = get_patient_or_404(db, patient_id)
-    red_flags = db.scalars(
-        select(TimelineItem).where(
-            TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
-        )
-    ).all()
-    extracted_signals = extract_signals(db, patient.id)
-    resource_evidence = _elevated_lab_evidence(list_fhir_resources(db, patient.id))
-    tier = _tier_for(len(red_flags))
-    reason = (
-        f"{len(red_flags)} red-flag finding(s) on the timeline support a {tier.lower()} tier."
-        if red_flags
-        else "No red-flag findings were found on the timeline."
+    red_flags = list(
+        db.scalars(
+            select(TimelineItem).where(
+                TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
+            )
+        ).all()
     )
+    extracted_signals = extract_signals(db, patient.id)
+    resources = list_fhir_resources(db, patient.id)
+    resource_evidence = _elevated_lab_evidence(resources)
+    intake = _latest_intake(db, patient.id)
+
+    criteria_met = scoring.evaluate_criteria(
+        stiffness=intake.stiffness if intake else None,
+        night_pain=intake.night_pain if intake else None,
+        nsaid_response=intake.nsaid_response if intake else None,
+        family_history=intake.family_history if intake else None,
+        body_map=intake.body_map if intake else None,
+        has_sacroiliitis_evidence=_has_sacroiliitis_evidence(red_flags, extracted_signals),
+        has_elevated_crp=bool(resource_evidence),
+    )
+    for criterion, met in _red_flag_criteria_met(red_flags).items():
+        criteria_met[criterion] = criteria_met[criterion] or met
+    tier, reason = scoring.score_tier(criteria_met)
+
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
     top_evidence.extend(resource_evidence)
     top_evidence.extend(
@@ -246,16 +344,53 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     score.tier = tier
     score.reason = reason
     score.top_evidence = top_evidence
-    score.suggested_workup = _WORKUP_BY_TIER[tier]
+    score.suggested_workup = (
+        _missing_data_needs(criteria_met)
+        if tier == "Insufficient history"
+        else _WORKUP_BY_TIER[tier]
+    )
     score.created_at = datetime.now(UTC)
+    db.flush()
+
+    db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
+    for criterion in scoring.CRITERIA:
+        db.add(
+            CriteriaResult(
+                id=str(uuid4()),
+                patient_id=patient.id,
+                criterion=criterion,
+                met=criteria_met[criterion],
+            )
+        )
     db.flush()
     db.commit()
     return score
 
 
+def get_criteria_results(db: Session, patient_id: str) -> list[CriteriaResult]:
+    """The ASAS/SPARTAN criteria met and missing for a patient's latest score
+    (AC-035); empty for a patient who has not yet been scored.
+    """
+    get_patient_or_404(db, patient_id)
+    return list(
+        db.scalars(select(CriteriaResult).where(CriteriaResult.patient_id == patient_id)).all()
+    )
+
+
 # A negative workup outcome lowers a patient's tier by one step rather than clearing it
-# outright (AC-043): a Low tier has nowhere lower to go.
-_LOWERED_TIER = {"High": "Medium", "Medium": "Low", "Low": "Low"}
+# outright (AC-043): a Low or Insufficient history tier has nowhere lower to go.
+_LOWERED_TIER = {
+    "High": "Moderate",
+    "Moderate": "Low",
+    "Low": "Low",
+    "Insufficient history": "Insufficient history",
+}
+
+
+# The tier a patient must currently carry for a workup outcome to be recordable at all
+# (AC-043): recording one for a patient who is not currently flagged is rejected rather
+# than silently accepted (TC-113).
+_FLAGGED_TIER = "High"
 
 
 def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
@@ -263,14 +398,28 @@ def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
     patient: lowers the tier internally by one step and marks the patient's visit-prep
     sheet to carry a non-alarming post-workup update (US-018, AC-043; US-013, AC-032).
 
+    Rejected with patient_not_flagged() when the patient's current tier is not High
+    (never scored, or already Moderate/Low/Insufficient history), so the tier is left
+    unchanged and no outcome record is created (TC-113).
+
     Never exposes the outcome's own clinical detail, the tier, or a disease name to the
     patient side (AC-027, NFR-009): only the `lowered_by_workup` flag is set here, and
     `get_visit_prep` turns that into one fixed, plain-language sentence.
     """
     patient = get_patient_or_404(db, patient_id)
     score = db.get(Score, patient.id)
-    if score is None:
-        score = trigger_score(db, patient.id)
+    if score is None or score.tier != _FLAGGED_TIER:
+        raise patient_not_flagged()
+    db.add(
+        WorkupOutcome(
+            id=str(uuid4()),
+            patient_id=patient.id,
+            hla_b27=outcome["hla_b27"],
+            crp=outcome["crp"],
+            mri=outcome["mri"],
+            created_at=datetime.now(UTC),
+        )
+    )
     score.tier = _LOWERED_TIER.get(score.tier, score.tier)
     score.lowered_by_workup = True
     score.created_at = datetime.now(UTC)
@@ -279,12 +428,13 @@ def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
     return score
 
 
-def get_case_summary(db: Session, patient_id: str) -> Score:
+def get_case_summary(db: Session, patient_id: str) -> Score | None:
+    """The patient's latest score, or None when they have not yet been scored
+    (AC-035): no tier or criteria list is shown until POST /patients/{id}/score has
+    run, rather than scoring the patient as a side effect of merely viewing them.
+    """
     get_patient_or_404(db, patient_id)
-    score = db.get(Score, patient_id)
-    if score is None:
-        score = trigger_score(db, patient_id)
-    return score
+    return db.get(Score, patient_id)
 
 
 # Generic, non-diagnostic prompts for the visit-prep sheet: they never name a disease or
@@ -300,8 +450,9 @@ _VISIT_PREP_QUESTIONS = (
 # a patient's tier internally (AC-032): plain language only, never the outcome's own
 # clinical detail, a risk score, a tier or a disease name (AC-027, NFR-009).
 _POST_WORKUP_UPDATE_MESSAGE = (
-    "Good news: your recent follow-up results came back reassuring, and nothing "
-    "concerning was found. There is nothing further you need to do right now."
+    "Good news: the findings we were watching have been ruled out. Your recent test "
+    "results came back reassuring, and nothing concerning was found. There is nothing "
+    "further you need to do right now."
 )
 
 
@@ -316,16 +467,24 @@ def get_visit_prep(db: Session, patient_id: str) -> dict:
     entries = get_timeline(db, patient_id)
     timeline = [{"date": entry["date"], "description": entry["summary"]} for entry in entries]
     patterns: list[str] = []
+    questions: list[str] = []
     intake = db.scalars(
         select(IntakeResponse)
         .where(IntakeResponse.patient_id == patient_id)
         .order_by(IntakeResponse.created_at.desc())
     ).first()
+    # Patterns and questions only make sense once the patient has told us something
+    # (AC-028): before intake is complete there is nothing yet worth raising or asking
+    # about, so both stay empty rather than show generic content from no data (TC-105).
     if intake is not None:
         patterns.append(f"Morning stiffness: {intake.stiffness}")
         patterns.append(f"Night pain: {intake.night_pain}")
         patterns.append(f"Response to NSAIDs: {intake.nsaid_response}")
-        patterns.append(f"Family history: {intake.family_history}")
+        # Never echo the family-history answer verbatim: patients are asked about family
+        # history of a named condition, so its free text can itself name a disease
+        # (AC-029, NFR-009); only its presence is surfaced as a pattern worth raising.
+        patterns.append("A relevant family history was reported.")
+        questions = list(_VISIT_PREP_QUESTIONS)
     score = db.get(Score, patient_id)
     post_workup_update = (
         _POST_WORKUP_UPDATE_MESSAGE if score is not None and score.lowered_by_workup else None
@@ -333,7 +492,7 @@ def get_visit_prep(db: Session, patient_id: str) -> dict:
     return {
         "timeline": timeline,
         "patterns": patterns,
-        "questions": list(_VISIT_PREP_QUESTIONS),
+        "questions": questions,
         "post_workup_update": post_workup_update,
     }
 
@@ -600,7 +759,7 @@ def compute_timeline_gaps(entries: list[dict]) -> list[dict]:
     return gaps
 
 
-_TIER_RANK = {"High": 0, "Medium": 1, "Low": 2}
+_TIER_RANK = {"High": 0, "Moderate": 1, "Low": 2}
 
 
 def get_worklist(
@@ -611,12 +770,22 @@ def get_worklist(
     insufficient_rows: list[dict[str, str]] = []
     for patient in db.scalars(select(Patient)).all():
         row = {"patient_id": patient.id, "history_link": f"/patients/{patient.id}/timeline"}
-        if patient.history_status == "insufficient":
+        score = db.get(Score, patient.id)
+        # A patient belongs under Insufficient history either from the static
+        # history_status flag (a seeded demo patient) or because the rules-plus-model
+        # engine itself scored them Insufficient history (AC-041): either way they are
+        # never shown under a ranked tier, and never under Low.
+        if patient.history_status == "insufficient" or (
+            score is not None and score.tier == "Insufficient history"
+        ):
             row["tier"] = "Insufficient history"
-            row["reason"] = "Not enough clinical history is on file to score this patient yet."
+            row["reason"] = (
+                score.reason
+                if score is not None and score.tier == "Insufficient history"
+                else "Not enough clinical history is on file to score this patient yet."
+            )
             insufficient_rows.append(row)
             continue
-        score = db.get(Score, patient.id)
         if score is None:
             continue
         row["tier"] = score.tier
@@ -750,6 +919,7 @@ def delete_patient(db: Session, patient_id: str) -> None:
     db.execute(delete(FhirResource).where(FhirResource.patient_id == patient.id))
     db.execute(delete(TimelineItem).where(TimelineItem.patient_id == patient.id))
     db.execute(delete(Score).where(Score.patient_id == patient.id))
+    db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
     db.execute(delete(Decision).where(Decision.patient_id == patient.id))
     db.delete(patient)
     db.flush()

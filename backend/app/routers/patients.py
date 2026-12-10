@@ -8,7 +8,7 @@ only translate HTTP in and out of it (AC-067).
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Body, Depends
+from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
@@ -16,6 +16,7 @@ from app.database import get_db
 from app.routers import protected_router
 from app.schemas import (
     CaseSummaryResponse,
+    CriteriaResultOut,
     DecisionRequest,
     DecisionResponse,
     EvidenceItemOut,
@@ -26,11 +27,13 @@ from app.schemas import (
     StubResponse,
     TimelineGapOut,
     WorkupItemOut,
+    WorkupOutcomeRequest,
 )
 from app.services import (
     compute_timeline_gaps,
     delete_patient,
     get_case_summary,
+    get_criteria_results,
     get_decision,
     get_fhir_resource,
     get_timeline,
@@ -111,18 +114,32 @@ def list_patients_endpoint(db: Annotated[Session, Depends(get_db)]) -> PatientsR
     )
 
 
-@router.post("/{patient_id}/score")
+@router.post(
+    "/{patient_id}/score",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def score_patient(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> ScoreTriggerResponse:
     score = trigger_score(db, patient_id)
-    return ScoreTriggerResponse(tier=score.tier)
+    criteria = get_criteria_results(db, patient_id)
+    return ScoreTriggerResponse(
+        tier=score.tier,
+        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
+    )
 
 
-@router.get("/{patient_id}/case-summary")
+@router.get(
+    "/{patient_id}/case-summary",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> CaseSummaryResponse:
     score = get_case_summary(db, patient_id)
+    if score is None:
+        return CaseSummaryResponse()
+    criteria = get_criteria_results(db, patient_id)
     return CaseSummaryResponse(
         tier=score.tier,
         reason=score.reason,
+        criteria=[CriteriaResultOut(criterion=row.criterion, met=row.met) for row in criteria],
         top_evidence=[EvidenceItemOut(**item) for item in score.top_evidence],
         suggested_workup=[WorkupItemOut(**item) for item in score.suggested_workup],
     )
@@ -183,17 +200,17 @@ def visit_prep(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Visi
 
 @router.post(
     "/{patient_id}/workup-outcome",
-    responses={404: {"description": "No patient was found with that id."}},
+    responses={
+        404: {"description": "No patient was found with that id."},
+        409: {"description": "This patient is not currently flagged."},
+    },
 )
 def submit_workup_outcome(
     patient_id: str,
+    body: WorkupOutcomeRequest,
     db: Annotated[Session, Depends(get_db)],
-    # The outcome body (HLA-B27, CRP, MRI) carries whatever clinical detail the
-    # clinician recorded; it is read here only to confirm the call, never stored or
-    # echoed back to the patient side (AC-027, NFR-009).
-    body: Annotated[dict, Body()],
 ) -> WorkupOutcomeResponse:
-    record_workup_outcome(db, patient_id, body)
+    record_workup_outcome(db, patient_id, body.model_dump())
     return WorkupOutcomeResponse()
 
 

@@ -91,6 +91,20 @@ class Score(Base):
     lowered_by_workup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
+class CriteriaResult(Base):
+    """One ASAS/SPARTAN criterion the rules-plus-model engine evaluated for a patient's
+    latest score, met or missing (US-014, AC-035). Replaced in full each time the
+    patient is (re)scored, the same way `Score` holds only the latest score.
+    """
+
+    __tablename__ = "criteria_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    criterion: Mapped[str] = mapped_column(String(255), nullable=False)
+    met: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
 class FhirResource(Base):
     """A single canonical FHIR R4 resource held for a patient (US-005, NFR-014).
 
@@ -123,6 +137,22 @@ class IngestJob(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
     persona_id: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class WorkupOutcome(Base):
+    """A negative workup outcome (HLA-B27, CRP, MRI) a clinician recorded for a
+    previously flagged patient (US-018, AC-043); the tier was lowered when this was
+    recorded, and the visit-prep sheet shows a non-alarming post-workup update.
+    """
+
+    __tablename__ = "workup_outcomes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    hla_b27: Mapped[str] = mapped_column(String(50), nullable=False)
+    crp: Mapped[str] = mapped_column(String(50), nullable=False)
+    mri: Mapped[str] = mapped_column(String(50), nullable=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 

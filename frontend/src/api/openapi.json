@@ -160,6 +160,9 @@
               }
             }
           },
+          "404": {
+            "description": "No patient was found with that id."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -206,6 +209,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No patient was found with that id."
           },
           "422": {
             "description": "Validation Error",
@@ -313,6 +319,119 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}/visit-prep": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Visit Prep",
+        "operationId": "visit_prep_patients__patient_id__visit_prep_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitPrepResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}/workup-outcome": {
+      "post": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Submit Workup Outcome",
+        "operationId": "submit_workup_outcome_patients__patient_id__workup_outcome_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkupOutcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkupOutcomeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "409": {
+            "description": "This patient is not currently flagged."
           },
           "422": {
             "description": "Validation Error",
@@ -800,36 +919,73 @@
       "CaseSummaryResponse": {
         "properties": {
           "tier": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Tier"
           },
           "reason": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Reason"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResultOut"
+            },
+            "type": "array",
+            "title": "Criteria",
+            "default": []
           },
           "topEvidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceItemOut"
             },
             "type": "array",
-            "title": "Topevidence"
+            "title": "Topevidence",
+            "default": []
           },
           "suggestedWorkup": {
             "items": {
               "$ref": "#/components/schemas/WorkupItemOut"
             },
             "type": "array",
-            "title": "Suggestedworkup"
+            "title": "Suggestedworkup",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "CaseSummaryResponse"
+      },
+      "CriteriaResultOut": {
+        "properties": {
+          "criterion": {
+            "type": "string",
+            "title": "Criterion"
+          },
+          "met": {
+            "type": "boolean",
+            "title": "Met"
           }
         },
         "type": "object",
         "required": [
-          "tier",
-          "reason",
-          "topEvidence",
-          "suggestedWorkup"
+          "criterion",
+          "met"
         ],
-        "title": "CaseSummaryResponse"
+        "title": "CriteriaResultOut",
+        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035)."
       },
       "CurrentUser": {
         "properties": {
@@ -1214,13 +1370,22 @@
           "tier": {
             "type": "string",
             "title": "Tier"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResultOut"
+            },
+            "type": "array",
+            "title": "Criteria",
+            "default": []
           }
         },
         "type": "object",
         "required": [
           "tier"
         ],
-        "title": "ScoreTriggerResponse"
+        "title": "ScoreTriggerResponse",
+        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035)."
       },
       "StubResponse": {
         "properties": {
@@ -1392,6 +1557,68 @@
         ],
         "title": "ValidationError"
       },
+      "VisitPrepResponse": {
+        "properties": {
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/VisitPrepTimelineItemOut"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Patterns"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "postWorkupUpdate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postworkupupdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timeline",
+          "patterns",
+          "questions"
+        ],
+        "title": "VisitPrepResponse"
+      },
+      "VisitPrepTimelineItemOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "description"
+        ],
+        "title": "VisitPrepTimelineItemOut"
+      },
       "WorklistResponse": {
         "properties": {
           "rows": {
@@ -1476,6 +1703,41 @@
           "reason"
         ],
         "title": "WorkupItemOut"
+      },
+      "WorkupOutcomeRequest": {
+        "properties": {
+          "hlaB27": {
+            "type": "string",
+            "title": "Hlab27"
+          },
+          "crp": {
+            "type": "string",
+            "title": "Crp"
+          },
+          "mri": {
+            "type": "string",
+            "title": "Mri"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hlaB27",
+          "crp",
+          "mri"
+        ],
+        "title": "WorkupOutcomeRequest",
+        "description": "The negative workup outcome (HLA-B27, CRP, MRI) a clinician records for a\npreviously flagged patient (AC-043); all three results are required."
+      },
+      "WorkupOutcomeResponse": {
+        "properties": {
+          "tierLowered": {
+            "type": "boolean",
+            "title": "Tierlowered",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "WorkupOutcomeResponse"
       }
     },
     "securitySchemes": {
