@@ -382,6 +382,42 @@ describe("CaseSummary", () => {
     expect(screen.queryByText("Tier lowered to Low")).not.toBeInTheDocument();
   });
 
+  it("[AC-056] lists the suggested workup items each with a short reason", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Suggested workup"));
+
+    expect(await screen.findByText("CRP")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "No inflammatory marker since 2019. A current value either supports or weakens the flag.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("HLA-B27")).toBeInTheDocument();
+    expect(await screen.findByText("SI-joint MRI")).toBeInTheDocument();
+    expect(await screen.findByText("Rheumatology referral")).toBeInTheDocument();
+  });
+
+  it("[AC-057] presents the workup as suggestions only, with no ordering, scheduling or billing action", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Suggested workup"));
+    await screen.findByText("CRP");
+
+    expect(
+      await screen.findByText(
+        "Suggestions only. DiagnosAI does not order, schedule, treat or bill, and it does not diagnose.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /schedule/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /bill/i })).not.toBeInTheDocument();
+  });
+
   it("[AC-030] creating a share link calls the share endpoint and shows the link and QR code", async () => {
     vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
     vi.mocked(api.POST).mockResolvedValue(
@@ -422,6 +458,78 @@ describe("CaseSummary", () => {
       await screen.findByText(
         "The visit-prep sheet is not ready yet, so this case cannot be shared.",
       ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-059] shows the earlier decision and reason recorded against the case on reopen", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/decision") {
+        return apiOk({
+          decision: "need_more_info",
+          reason: "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
+          createdAt: "2026-12-04T11:20:00Z",
+        });
+      }
+      return apiOk({} as never);
+    });
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+
+    expect(await screen.findByText("Need more info")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-058] recording a decision with a reason stores it against the case", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        decision: "disagree",
+        reason: "The imaging does not show sacroiliitis to me.",
+        createdAt: "2026-12-10T09:00:00Z",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.selectOptions(await screen.findByLabelText("Your decision *"), "Disagree");
+    await user.type(
+      screen.getByLabelText("Reason *"),
+      "The imaging does not show sacroiliitis to me.",
+    );
+    await user.click(screen.getByText("Record decision"));
+
+    expect(api.POST).toHaveBeenCalledWith("/patients/{patient_id}/decision", {
+      params: { path: { patient_id: "hero-01" } },
+      body: { decision: "disagree", reason: "The imaging does not show sacroiliitis to me." },
+    });
+    expect(await screen.findByText("Disagree")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The imaging does not show sacroiliitis to me."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-058] shows an error message when the decision cannot be recorded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError({ detail: "A reason is required to record this decision." }, 400),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.selectOptions(await screen.findByLabelText("Your decision *"), "Agree");
+    await user.type(screen.getByLabelText("Reason *"), "Looks consistent with the pattern.");
+    await user.click(screen.getByText("Record decision"));
+
+    expect(
+      await screen.findByText("A reason is required to record this decision."),
     ).toBeInTheDocument();
   });
 

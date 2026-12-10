@@ -599,6 +599,12 @@
               }
             }
           },
+          "400": {
+            "description": "A reason is required to record this decision."
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -643,6 +649,59 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}/odyssey-replay": {
+      "get": {
+        "tags": [
+          "Patients"
+        ],
+        "summary": "Odyssey Replay",
+        "operationId": "odyssey_replay_patients__patient_id__odyssey_replay_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdysseyReplayResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No patient was found with that id."
           },
           "422": {
             "description": "Validation Error",
@@ -973,6 +1032,32 @@
         }
       }
     },
+    "/cohort/metrics": {
+      "get": {
+        "tags": [
+          "Cohort"
+        ],
+        "summary": "Cohort Metrics",
+        "operationId": "cohort_metrics_cohort_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CohortMetricsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1104,6 +1189,28 @@
         "title": "CaseSummaryResponse",
         "description": "The one-page case summary (US-022): the top card's tier and top evidence,\nlinked to source (AC-054), plus evidence for/against, named conflicting labels\nand the ASAS/SPARTAN criteria met/missing, one click away (AC-055)."
       },
+      "CohortMetricsResponse": {
+        "properties": {
+          "cohortId": {
+            "type": "string",
+            "title": "Cohortid"
+          },
+          "leadTime": {
+            "$ref": "#/components/schemas/LeadTimeMetricsOut"
+          },
+          "flagTraceability": {
+            "$ref": "#/components/schemas/FlagTraceabilityMetricsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cohortId",
+          "leadTime",
+          "flagTraceability"
+        ],
+        "title": "CohortMetricsResponse",
+        "description": "The lead-time and flag-traceability metrics seen when opening the metrics\nview, computed over the scored labeled metrics cohort (AC-066)."
+      },
       "ConflictingLabelOut": {
         "properties": {
           "label": {
@@ -1133,6 +1240,36 @@
         ],
         "title": "ConflictingLabelOut",
         "description": "A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that\nmay look like axSpA, named alongside why it may not fully explain the findings\n(AC-037), and linked to the specific source record it came from (AC-038)."
+      },
+      "ConnectedFactOut": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "provider"
+        ],
+        "title": "ConnectedFactOut",
+        "description": "A fact the copilot surfaced as connected across providers that nobody had\nconnected before (AC-064), named with the provider it came from."
       },
       "CriteriaResultOut": {
         "properties": {
@@ -1191,6 +1328,11 @@
         "properties": {
           "decision": {
             "type": "string",
+            "enum": [
+              "agree",
+              "disagree",
+              "need_more_info"
+            ],
             "title": "Decision"
           },
           "reason": {
@@ -1210,7 +1352,12 @@
           "decision": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "agree",
+                  "disagree",
+                  "need_more_info"
+                ]
               },
               {
                 "type": "null"
@@ -1309,6 +1456,30 @@
         ],
         "title": "FhirResourceOut",
         "description": "A stored canonical FHIR R4 resource, with the source tag it was read back with."
+      },
+      "FlagTraceabilityMetricsOut": {
+        "properties": {
+          "flaggedCount": {
+            "type": "integer",
+            "title": "Flaggedcount"
+          },
+          "traceableFlagCount": {
+            "type": "integer",
+            "title": "Traceableflagcount"
+          },
+          "traceableFlagRate": {
+            "type": "number",
+            "title": "Traceableflagrate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flaggedCount",
+          "traceableFlagCount",
+          "traceableFlagRate"
+        ],
+        "title": "FlagTraceabilityMetricsOut",
+        "description": "Flag-traceability metrics computed over the scored labeled cohort (AC-066): how\nmany flags trace back to a specific source record (AC-038, NFR-012)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1421,6 +1592,30 @@
         ],
         "title": "InvitePersonasResponse"
       },
+      "LeadTimeMetricsOut": {
+        "properties": {
+          "cohortSize": {
+            "type": "integer",
+            "title": "Cohortsize"
+          },
+          "averageLeadTimeDays": {
+            "type": "number",
+            "title": "Averageleadtimedays"
+          },
+          "medianLeadTimeDays": {
+            "type": "number",
+            "title": "Medianleadtimedays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cohortSize",
+          "averageLeadTimeDays",
+          "medianLeadTimeDays"
+        ],
+        "title": "LeadTimeMetricsOut",
+        "description": "Lead-time metrics computed over the scored labeled cohort (AC-066): how long,\non average, scoring takes to flag a true axSpA case ahead of its historical\ndiagnosis date."
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -1462,6 +1657,79 @@
         },
         "type": "object",
         "title": "LogoutResponse"
+      },
+      "OdysseyReplayResponse": {
+        "properties": {
+          "whatHappened": {
+            "items": {
+              "$ref": "#/components/schemas/OdysseyStepOut"
+            },
+            "type": "array",
+            "title": "Whathappened",
+            "default": []
+          },
+          "withCopilot": {
+            "items": {
+              "$ref": "#/components/schemas/OdysseyStepOut"
+            },
+            "type": "array",
+            "title": "Withcopilot",
+            "default": []
+          },
+          "leadTime": {
+            "type": "string",
+            "title": "Leadtime",
+            "default": ""
+          },
+          "connectedFacts": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedFactOut"
+            },
+            "type": "array",
+            "title": "Connectedfacts",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "OdysseyReplayResponse",
+        "description": "The side-by-side replay of 'what happened' versus 'with the copilot' for a\nscripted persona (AC-063), with the lead time gained and the cross-provider\nfacts nobody had connected before the copilot (AC-064)."
+      },
+      "OdysseyStepOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "OdysseyStepOut",
+        "description": "One step of the 'what happened' or 'with the copilot' odyssey story (AC-063)."
       },
       "PatientOut": {
         "properties": {

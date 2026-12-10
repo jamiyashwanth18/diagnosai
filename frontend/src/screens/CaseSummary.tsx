@@ -367,6 +367,19 @@ const CASES = [
   },
 ];
 
+// AC-058: the only decision values the API accepts, mapped to and from the
+// on-screen labels the decision form shows and submits.
+const DECISION_LABELS = {
+  agree: "Agree",
+  disagree: "Disagree",
+  need_more_info: "Need more info",
+};
+const DECISION_VALUES = {
+  Agree: "agree",
+  Disagree: "disagree",
+  "Need more info": "need_more_info",
+};
+
 const DEC_FIELDS = [
   {
     key: "decision",
@@ -438,13 +451,8 @@ export default function Screen() {
   const [idx, setIdx] = React.useState(0);
   const [tab, setTab] = React.useState("evidence");
   const [open, setOpen] = React.useState(null);
-  const [decisions, setDecisions] = React.useState({
-    "hero-03": {
-      decision: "Need more info",
-      reason: "The pelvic film reads as a look-alike, but I want a CRP before I close it out.",
-      when: "04 Dec 2026, 11:20",
-    },
-  });
+  const [decisionState, setDecisionState] = React.useState({ status: "loading", data: null });
+  const [decisionError, setDecisionError] = React.useState("");
   const [editing, setEditing] = React.useState(false);
   const [outcomes, setOutcomes] = React.useState({});
   const [outcomeOpen, setOutcomeOpen] = React.useState(false);
@@ -473,7 +481,17 @@ export default function Screen() {
   const ruledOut = Boolean(outcome && outcome.tierLowered);
   const scoredTier = summary.status === "ready" ? summary.data.tier : null;
   const tier = ruledOut ? "Low" : scoredTier || c.tier;
-  const decision = decisions[c.id];
+  // AC-059: the previously recorded decision and reason are shown on reopen, mapped
+  // from the API's agree/disagree/need_more_info value to its on-screen label.
+  const decisionData = decisionState.status === "ready" ? decisionState.data : null;
+  const decision =
+    decisionData && decisionData.decision
+      ? {
+          decision: DECISION_LABELS[decisionData.decision] || decisionData.decision,
+          reason: decisionData.reason,
+          when: decisionData.createdAt,
+        }
+      : null;
 
   React.useEffect(() => () => clearTimeout(timer.current), []);
   React.useEffect(() => {
@@ -584,6 +602,40 @@ export default function Screen() {
     };
   }, [c.id]);
 
+  // AC-059: reopening a case reads back any decision and reason previously recorded
+  // against it, so an earlier agree/disagree/need-more-info choice is shown again.
+  React.useEffect(() => {
+    let cancelled = false;
+    setDecisionState({ status: "loading", data: null });
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/decision", {
+        params: { path: { patient_id: c.id } },
+      });
+      if (cancelled) return;
+      setDecisionState(
+        error || !data ? { status: "error", data: null } : { status: "ready", data },
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [c.id]);
+
+  // AC-058: records the clinician's decision and reason against the case.
+  const submitDecision = async (v) => {
+    setDecisionError("");
+    const { data, error } = await api.POST("/patients/{patient_id}/decision", {
+      params: { path: { patient_id: c.id } },
+      body: { decision: DECISION_VALUES[v.decision] || v.decision, reason: v.reason },
+    });
+    if (error || !data) {
+      setDecisionError((error && error.detail) || "Could not record the decision. Try again.");
+      return;
+    }
+    setDecisionState({ status: "ready", data });
+    setEditing(false);
+  };
+
   const go = (d) => {
     clearTimeout(timer.current);
     setIdx((idx + d + CASES.length) % CASES.length);
@@ -593,6 +645,7 @@ export default function Screen() {
     setOutcomeOpen(false);
     setPending(null);
     setOutcomeError("");
+    setDecisionError("");
     setScoring("idle");
     setFresh(false);
   };
@@ -1090,7 +1143,15 @@ export default function Screen() {
               <h2 className="text-[12px]" style={HEAD}>
                 Your decision
               </h2>
-              {decision && !editing ? (
+              {decisionState.status === "loading" ? (
+                <p
+                  className="mt-3 text-[14px] leading-6"
+                  style={{ color: MUTED }}
+                  aria-live="polite"
+                >
+                  Loading your decision…
+                </p>
+              ) : decision && !editing ? (
                 <div className="ds-in mt-4">
                   <div className="flex flex-wrap items-center gap-3">
                     <Badge variant="accent">{decision.decision}</Badge>
@@ -1118,15 +1179,14 @@ export default function Screen() {
                       defaultValues={decision || {}}
                       submitLabel="Record decision"
                       successMessage="Decision recorded against this case."
-                      onSubmit={(v) => {
-                        setDecisions({
-                          ...decisions,
-                          [c.id]: { decision: v.decision, reason: v.reason, when: "Just now" },
-                        });
-                        setEditing(false);
-                      }}
+                      onSubmit={submitDecision}
                     />
                   </div>
+                  {decisionError ? (
+                    <p className="mt-3 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                      {decisionError}
+                    </p>
+                  ) : null}
                 </>
               )}
             </Frame>

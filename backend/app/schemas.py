@@ -6,6 +6,7 @@ so its JSON uses camelCase names (app/api_model.py).
 """
 
 from datetime import datetime
+from typing import Literal
 
 from app.api_model import ApiModel
 
@@ -135,13 +136,19 @@ class WorklistResponse(ApiModel):
     total: int
 
 
+DecisionValue = Literal["agree", "disagree", "need_more_info"]
+"""The only decision values a clinician may record (AC-058): agree, disagree or need
+more info. Any other value is rejected by request validation before it reaches the
+service layer."""
+
+
 class DecisionRequest(ApiModel):
-    decision: str
+    decision: DecisionValue
     reason: str
 
 
 class DecisionResponse(ApiModel):
-    decision: str | None = None
+    decision: DecisionValue | None = None
     reason: str | None = None
     created_at: datetime | None = None
 
@@ -224,6 +231,67 @@ class SharedCaseResponse(CaseSummaryResponse):
     """
 
     persona_id: str
+
+
+class OdysseyStepOut(ApiModel):
+    """One step of the 'what happened' or 'with the copilot' odyssey story (AC-063)."""
+
+    date: datetime | None = None
+    description: str
+    source: str | None = None
+
+
+class ConnectedFactOut(ApiModel):
+    """A fact the copilot surfaced as connected across providers that nobody had
+    connected before (AC-064), named with the provider it came from.
+    """
+
+    description: str
+    provider: str
+    source_id: str | None = None
+
+
+class OdysseyReplayResponse(ApiModel):
+    """The side-by-side replay of 'what happened' versus 'with the copilot' for a
+    scripted persona (AC-063), with the lead time gained and the cross-provider
+    facts nobody had connected before the copilot (AC-064).
+    """
+
+    what_happened: list[OdysseyStepOut] = []
+    with_copilot: list[OdysseyStepOut] = []
+    lead_time: str = ""
+    connected_facts: list[ConnectedFactOut] = []
+
+
+class LeadTimeMetricsOut(ApiModel):
+    """Lead-time metrics computed over the scored labeled cohort (AC-066): how long,
+    on average, scoring takes to flag a true axSpA case ahead of its historical
+    diagnosis date.
+    """
+
+    cohort_size: int
+    average_lead_time_days: float
+    median_lead_time_days: float
+
+
+class FlagTraceabilityMetricsOut(ApiModel):
+    """Flag-traceability metrics computed over the scored labeled cohort (AC-066): how
+    many flags trace back to a specific source record (AC-038, NFR-012).
+    """
+
+    flagged_count: int
+    traceable_flag_count: int
+    traceable_flag_rate: float
+
+
+class CohortMetricsResponse(ApiModel):
+    """The lead-time and flag-traceability metrics seen when opening the metrics
+    view, computed over the scored labeled metrics cohort (AC-066).
+    """
+
+    cohort_id: str
+    lead_time: LeadTimeMetricsOut
+    flag_traceability: FlagTraceabilityMetricsOut
 
 
 class UserCreate(ApiModel):

@@ -253,3 +253,164 @@ describe("Console patient management", () => {
     expect(screen.getAllByText("hero-08").length).toBeGreaterThan(0);
   });
 });
+
+describe("Console cohort metrics panel", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+  });
+
+  it("[AC-066] shows lead-time and flag-traceability metrics computed over the cohort", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        cohortId: "metrics-cohort",
+        leadTime: { cohortSize: 212, averageLeadTimeDays: 790, medianLeadTimeDays: 780 },
+        flagTraceability: { flaggedCount: 88, traceableFlagCount: 80, traceableFlagRate: 0.909 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    await waitFor(() => expect(api.GET).toHaveBeenCalledWith("/cohort/metrics"));
+    expect(await screen.findByText("212")).toBeInTheDocument();
+    expect(screen.getByText("790 days")).toBeInTheDocument();
+    expect(screen.getByText("780 days")).toBeInTheDocument();
+    expect(screen.getByText("88")).toBeInTheDocument();
+    expect(screen.getByText("80")).toBeInTheDocument();
+    expect(screen.getByText("91%")).toBeInTheDocument();
+  });
+
+  it("[AC-066] shows the error state when the cohort metrics fail to load", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "nope" }, 500));
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(await screen.findByText("Cohort metrics did not load.")).toBeInTheDocument();
+  });
+});
+
+describe("Console odyssey replay", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+    vi.mocked(api.POST).mockReset();
+  });
+
+  it("[AC-063] shows the side-by-side replay with the lead time gained for the selected patient", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path) => {
+      if (path === "/patients") {
+        return apiOk({
+          patients: [{ id: "p-1", personaId: "hero-01", label: null }],
+        });
+      }
+      if (path === "/patients/{patient_id}/odyssey-replay") {
+        return apiOk({
+          whatHappened: [
+            { date: null, description: "Urgent care visit, back strain", source: "record" },
+          ],
+          withCopilot: [{ date: null, description: "Flagged High in intake", source: "told" }],
+          leadTime: "2 years 7 months",
+          connectedFacts: [],
+        });
+      }
+      if (path === "/cohort/metrics") {
+        return apiError({ detail: "nope" }, 500);
+      }
+      throw new Error("unexpected call: " + path);
+    });
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(await screen.findByText("hero-01")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.GET).toHaveBeenCalledWith("/patients/{patient_id}/odyssey-replay", {
+        params: { path: { patient_id: "p-1" } },
+      }),
+    );
+    expect(await screen.findByText("2 years 7 months")).toBeInTheDocument();
+    expect(screen.getByText("Urgent care visit, back strain")).toBeInTheDocument();
+    expect(screen.getByText("Flagged High in intake")).toBeInTheDocument();
+  });
+
+  it("[AC-064] highlights the facts across providers that nobody connected", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path) => {
+      if (path === "/patients") {
+        return apiOk({
+          patients: [{ id: "p-1", personaId: "hero-01", label: null }],
+        });
+      }
+      if (path === "/patients/{patient_id}/odyssey-replay") {
+        return apiOk({
+          whatHappened: [],
+          withCopilot: [],
+          leadTime: "2 years 7 months",
+          connectedFacts: [
+            {
+              description: "An HLA-B27 result sitting in a 2020 claim",
+              provider: "Kalamazoo Urgent Care",
+              sourceId: null,
+            },
+          ],
+        });
+      }
+      if (path === "/cohort/metrics") {
+        return apiError({ detail: "nope" }, 500);
+      }
+      throw new Error("unexpected call: " + path);
+    });
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(
+      await screen.findByText(/An HLA-B27 result sitting in a 2020 claim/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Kalamazoo Urgent Care/)).toBeInTheDocument();
+  });
+
+  it("[AC-063] shows the error state when the replay fails to load", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path) => {
+      if (path === "/patients") {
+        return apiOk({
+          patients: [{ id: "p-1", personaId: "hero-01", label: null }],
+        });
+      }
+      if (path === "/patients/{patient_id}/odyssey-replay") {
+        return apiError({ detail: "nope" }, 404);
+      }
+      if (path === "/cohort/metrics") {
+        return apiError({ detail: "nope" }, 500);
+      }
+      throw new Error("unexpected call: " + path);
+    });
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(await screen.findByText("The odyssey replay did not load.")).toBeInTheDocument();
+  });
+
+  it("[AC-063] shows the empty state when no patients are loaded to replay", async () => {
+    vi.mocked(api.GET).mockImplementation(async (path) => {
+      if (path === "/patients") {
+        return apiOk({ patients: [] });
+      }
+      if (path === "/cohort/metrics") {
+        return apiError({ detail: "nope" }, 500);
+      }
+      throw new Error("unexpected call: " + path);
+    });
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Demo" }));
+
+    expect(await screen.findByText("No patients to replay")).toBeInTheDocument();
+  });
+});

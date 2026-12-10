@@ -229,6 +229,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/odyssey-replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Odyssey Replay */
+        get: operations["odyssey_replay_patients__patient_id__odyssey_replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/worklist": {
         parameters: {
             query?: never;
@@ -331,6 +348,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cohort/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cohort Metrics */
+        get: operations["cohort_metrics_cohort_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -413,6 +447,17 @@ export interface components {
             suggestedWorkup: components["schemas"]["WorkupItemOut"][];
         };
         /**
+         * CohortMetricsResponse
+         * @description The lead-time and flag-traceability metrics seen when opening the metrics
+         *     view, computed over the scored labeled metrics cohort (AC-066).
+         */
+        CohortMetricsResponse: {
+            /** Cohortid */
+            cohortId: string;
+            leadTime: components["schemas"]["LeadTimeMetricsOut"];
+            flagTraceability: components["schemas"]["FlagTraceabilityMetricsOut"];
+        };
+        /**
          * ConflictingLabelOut
          * @description A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that
          *     may look like axSpA, named alongside why it may not fully explain the findings
@@ -423,6 +468,19 @@ export interface components {
             label: string;
             /** Explanation */
             explanation: string;
+            /** Sourceid */
+            sourceId?: string | null;
+        };
+        /**
+         * ConnectedFactOut
+         * @description A fact the copilot surfaced as connected across providers that nobody had
+         *     connected before (AC-064), named with the provider it came from.
+         */
+        ConnectedFactOut: {
+            /** Description */
+            description: string;
+            /** Provider */
+            provider: string;
             /** Sourceid */
             sourceId?: string | null;
         };
@@ -451,15 +509,18 @@ export interface components {
         };
         /** DecisionRequest */
         DecisionRequest: {
-            /** Decision */
-            decision: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "agree" | "disagree" | "need_more_info";
             /** Reason */
             reason: string;
         };
         /** DecisionResponse */
         DecisionResponse: {
             /** Decision */
-            decision?: string | null;
+            decision?: ("agree" | "disagree" | "need_more_info") | null;
             /** Reason */
             reason?: string | null;
             /** Createdat */
@@ -496,6 +557,19 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+        };
+        /**
+         * FlagTraceabilityMetricsOut
+         * @description Flag-traceability metrics computed over the scored labeled cohort (AC-066): how
+         *     many flags trace back to a specific source record (AC-038, NFR-012).
+         */
+        FlagTraceabilityMetricsOut: {
+            /** Flaggedcount */
+            flaggedCount: number;
+            /** Traceableflagcount */
+            traceableFlagCount: number;
+            /** Traceableflagrate */
+            traceableFlagRate: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -545,6 +619,20 @@ export interface components {
             /** Personas */
             personas: components["schemas"]["PersonaOut"][];
         };
+        /**
+         * LeadTimeMetricsOut
+         * @description Lead-time metrics computed over the scored labeled cohort (AC-066): how long,
+         *     on average, scoring takes to flag a true axSpA case ahead of its historical
+         *     diagnosis date.
+         */
+        LeadTimeMetricsOut: {
+            /** Cohortsize */
+            cohortSize: number;
+            /** Averageleadtimedays */
+            averageLeadTimeDays: number;
+            /** Medianleadtimedays */
+            medianLeadTimeDays: number;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -564,6 +652,46 @@ export interface components {
              * @default true
              */
             revoked: boolean;
+        };
+        /**
+         * OdysseyReplayResponse
+         * @description The side-by-side replay of 'what happened' versus 'with the copilot' for a
+         *     scripted persona (AC-063), with the lead time gained and the cross-provider
+         *     facts nobody had connected before the copilot (AC-064).
+         */
+        OdysseyReplayResponse: {
+            /**
+             * Whathappened
+             * @default []
+             */
+            whatHappened: components["schemas"]["OdysseyStepOut"][];
+            /**
+             * Withcopilot
+             * @default []
+             */
+            withCopilot: components["schemas"]["OdysseyStepOut"][];
+            /**
+             * Leadtime
+             * @default
+             */
+            leadTime: string;
+            /**
+             * Connectedfacts
+             * @default []
+             */
+            connectedFacts: components["schemas"]["ConnectedFactOut"][];
+        };
+        /**
+         * OdysseyStepOut
+         * @description One step of the 'what happened' or 'with the copilot' odyssey story (AC-063).
+         */
+        OdysseyStepOut: {
+            /** Date */
+            date?: string | null;
+            /** Description */
+            description: string;
+            /** Source */
+            source?: string | null;
         };
         /** PatientOut */
         PatientOut: {
@@ -1280,6 +1408,13 @@ export interface operations {
                     "application/json": components["schemas"]["DecisionResponse"];
                 };
             };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1314,6 +1449,58 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DecisionResponse"];
                 };
+            };
+            /** @description A reason is required to record this decision. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    odyssey_replay_patients__patient_id__odyssey_replay_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdysseyReplayResponse"];
+                };
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1564,6 +1751,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cohort_metrics_cohort_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CohortMetricsResponse"];
                 };
             };
         };
