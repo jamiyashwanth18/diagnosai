@@ -1246,6 +1246,27 @@
         "title": "StubResponse",
         "description": "What a generated route returns until someone implements it.\n\nA stub that returns a typed body rather than raising keeps the service\nstartable and its OpenAPI document complete, so the frontend can be built\nagainst the agreed shape while the handlers are still being written."
       },
+      "TimelineGapOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "TimelineGapOut",
+        "description": "A visible gap in reachable history: no record, claim or intake answer falls\nbetween these two dates (AC-020)."
+      },
       "TimelineItemOut": {
         "properties": {
           "date": {
@@ -1322,6 +1343,14 @@
             },
             "type": "array",
             "title": "Timeline"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineGapOut"
+            },
+            "type": "array",
+            "title": "Gaps",
+            "default": []
           }
         },
         "type": "object",

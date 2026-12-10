@@ -24,9 +24,11 @@ from app.schemas import (
     IntakeSubmitResponse,
     ScoreTriggerResponse,
     StubResponse,
+    TimelineGapOut,
     WorkupItemOut,
 )
 from app.services import (
+    compute_timeline_gaps,
     delete_patient,
     get_case_summary,
     get_decision,
@@ -58,6 +60,9 @@ class TimelineItemOut(ApiModel):
 
 class TimelineResponse(ApiModel):
     timeline: list[TimelineItemOut]
+    # The visibly indicated gaps or missing stretches in reachable history (AC-020);
+    # empty for a patient whose timeline has no such gap.
+    gaps: list[TimelineGapOut] = []
 
 
 class PatientOut(ApiModel):
@@ -134,7 +139,8 @@ def timeline(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Timeli
                 resource_id=entry["resource_id"],
             )
             for entry in items
-        ]
+        ],
+        gaps=[TimelineGapOut(**gap) for gap in compute_timeline_gaps(items)],
     )
 
 

@@ -39,6 +39,15 @@ class TimelineResponse(ApiModel):
     timeline: list[TimelineItemOut]
 
 
+class TimelineGapOut(ApiModel):
+    """A visible gap in reachable history: no record, claim or intake answer falls
+    between these two dates (AC-020).
+    """
+
+    start: datetime
+    end: datetime
+
+
 class ScoreTriggerResponse(ApiModel):
     triggered: bool = True
     tier: str

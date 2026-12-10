@@ -8,7 +8,7 @@ import csv
 import io
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import anthropic
@@ -362,9 +362,71 @@ def _fhir_resource_summary(resource: FhirResource) -> str:
     return f"{resource.resource_type} record"
 
 
+# The fields a FHIR R4 resource (or a stored claims row) carries its own clinical event
+# date under, tried in order. A resource with none of these (for example, a bare
+# demographic Patient resource) falls back to its ingestion timestamp instead of being
+# excluded, so it still merges onto the timeline rather than vanishing silently.
+_CLINICAL_DATE_FIELDS = (
+    "recordedDate",
+    "effectiveDateTime",
+    "authoredOn",
+    "onsetDateTime",
+    "performedDateTime",
+    "issued",
+    "service_date",
+    "date",
+)
+
+
+def _parse_clinical_date(value: object) -> datetime | None:
+    """Parse a FHIR/claims date or date-time string, or return None.
+
+    Returned naive (no tzinfo), the same shape `created_at`/`occurred_at` come back as
+    from the database, so sorting and comparing never mixes aware and naive values.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        try:
+            parsed = datetime.strptime(text, "%Y-%m-%d")
+        except ValueError:
+            return None
+    return parsed.replace(tzinfo=None)
+
+
+def _resource_clinical_date(resource: FhirResource) -> datetime | None:
+    """The clinical event date a stored resource carries in its own data, if any."""
+    data = resource.data if isinstance(resource.data, dict) else {}
+    for field in _CLINICAL_DATE_FIELDS:
+        parsed = _parse_clinical_date(data.get(field))
+        if parsed is not None:
+            return parsed
+    period = data.get("period")
+    if isinstance(period, dict):
+        parsed = _parse_clinical_date(period.get("start"))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+# A bare demographic Patient resource describes the patient, not a clinical event, so it
+# never appears as its own timeline entry (AC-018, TC-085).
+_NON_TIMELINE_RESOURCE_TYPES = ("Patient",)
+
+
 def get_timeline(db: Session, patient_id: str) -> list[dict]:
     """The merged, date-ordered timeline: session-based TimelineItem rows alongside
     canonical FhirResource rows, each tagged with its source origin (AC-013, AC-067).
+
+    Each record/claim is dated by its own clinical event date when its data carries one
+    (AC-018, AC-019), falling back to its ingestion timestamp otherwise; a patient-reported
+    item is always dated by when it was submitted, never a date parsed from its answer
+    text (AC-019).
     """
     get_patient_or_404(db, patient_id)
     entries: list[dict] = []
@@ -383,9 +445,16 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
     for resource in db.scalars(
         select(FhirResource).where(FhirResource.patient_id == patient_id)
     ).all():
+        if resource.resource_type in _NON_TIMELINE_RESOURCE_TYPES:
+            continue
+
+        if resource.source == SOURCE_PATIENT_REPORTED:
+            date = resource.created_at
+        else:
+            date = _resource_clinical_date(resource) or resource.created_at
         entries.append(
             {
-                "date": resource.created_at,
+                "date": date,
                 "source": source_label(resource.source),
                 "summary": _fhir_resource_summary(resource),
                 "question": None,
@@ -396,6 +465,23 @@ def get_timeline(db: Session, patient_id: str) -> list[dict]:
         )
     entries.sort(key=lambda entry: entry["date"])
     return entries
+
+
+# A stretch this wide between two consecutive timeline dates is shown as a gap rather
+# than hidden (AC-020); shorter stretches are ordinary spacing between routine visits.
+TIMELINE_GAP_THRESHOLD = timedelta(days=180)
+
+
+def compute_timeline_gaps(entries: list[dict]) -> list[dict]:
+    """The visible gaps in reachable history: stretches between consecutive timeline
+    items wider than TIMELINE_GAP_THRESHOLD (AC-020). `entries` must already be sorted
+    by date, as get_timeline returns them.
+    """
+    gaps: list[dict] = []
+    for previous, current in zip(entries, entries[1:], strict=False):
+        if current["date"] - previous["date"] > TIMELINE_GAP_THRESHOLD:
+            gaps.append({"start": previous["date"], "end": current["date"]})
+    return gaps
 
 
 _TIER_RANK = {"High": 0, "Medium": 1, "Low": 2}

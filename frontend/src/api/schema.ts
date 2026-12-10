@@ -492,6 +492,23 @@ export interface components {
              */
             detail: string;
         };
+        /**
+         * TimelineGapOut
+         * @description A visible gap in reachable history: no record, claim or intake answer falls
+         *     between these two dates (AC-020).
+         */
+        TimelineGapOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+        };
         /** TimelineItemOut */
         TimelineItemOut: {
             /**
@@ -516,6 +533,11 @@ export interface components {
         TimelineResponse: {
             /** Timeline */
             timeline: components["schemas"]["TimelineItemOut"][];
+            /**
+             * Gaps
+             * @default []
+             */
+            gaps: components["schemas"]["TimelineGapOut"][];
         };
         /** ValidationError */
         ValidationError: {

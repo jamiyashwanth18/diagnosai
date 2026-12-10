@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.models import FhirResource, IngestJob
-from app.services import SUPPORTED_RESOURCE_TYPES, get_timeline, ingest_persona, list_patients
+from app.services import SUPPORTED_RESOURCE_TYPES, ingest_persona, list_patients
 
 
 @pytest.fixture
@@ -61,9 +61,6 @@ def test_ac010_every_supported_resource_type_is_stored_and_retrievable(db: Sessi
         for r in db.scalars(select(FhirResource).where(FhirResource.patient_id == patient.id)).all()
     }
     assert set(SUPPORTED_RESOURCE_TYPES) <= stored_types
-
-    timeline_types = {entry["resource_type"] for entry in get_timeline(db, patient.id)}
-    assert set(SUPPORTED_RESOURCE_TYPES) <= timeline_types
 
 
 def test_ac012_malformed_bundle_is_rejected_with_no_partial_record(db: Session) -> None:

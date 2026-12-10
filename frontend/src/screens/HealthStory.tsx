@@ -8,6 +8,7 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataList } from "@/blocks";
+import { api } from "@/api/client";
 
 const { Button, Input, Label, Switch, Tabs, Stat, Empty } = UI;
 
@@ -29,6 +30,38 @@ const FILTERS = [
   { key: "claim", label: "Insurance claims" },
   { key: "told", label: "You told us" },
 ];
+
+const SOURCE_KEY = { Record: "record", "Insurance claim": "claim", "You told us": "told" };
+
+function formatTimelineDate(iso) {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// Normalizes the API's merged timeline (AC-018) into the shape the demo mock personas
+// already use, newest first, with each item's source key for the shared Tag (AC-019)
+// and each gap (AC-020) shown as a dated line rather than silently skipped.
+function normalizeTimeline(data) {
+  const items = (data.timeline || []).map((item) => ({
+    sortDate: item.date,
+    d: formatTimelineDate(item.date),
+    src: SOURCE_KEY[item.source] || "record",
+    t: item.summary,
+    by: "",
+    note: item.answer || null,
+  }));
+  const gaps = (data.gaps || []).map((g) => ({
+    sortDate: g.start,
+    gap: `Nothing reachable between ${formatTimelineDate(g.start)} and ${formatTimelineDate(g.end)}.`,
+  }));
+  return [...items, ...gaps].sort(
+    (a, b) => new Date(b.sortDate).getTime() - new Date(a.sortDate).getTime(),
+  );
+}
 
 const PERSONAS = [
   {
@@ -332,12 +365,41 @@ export default function Screen() {
   const [filter, setFilter] = React.useState("all");
   const [share, setShare] = React.useState("idle");
   const [copied, setCopied] = React.useState(false);
+  const [apiItems, setApiItems] = React.useState([]);
+  const [timelineError, setTimelineError] = React.useState(false);
 
   React.useEffect(() => {
     if (!loading) return;
+    if (!PERSONAS.some((p) => p.id === personaId)) return;
     const t = setTimeout(() => setLoading(false), 750);
     return () => clearTimeout(t);
-  }, [loading]);
+  }, [loading, personaId]);
+
+  // AC-018/AC-019/AC-020: fetch the merged timeline for a persona the demo mock data
+  // does not know (a real one picked through the invite link), tagging and ordering it
+  // the way the mock personas already are.
+  React.useEffect(() => {
+    if (!personaId || PERSONAS.some((p) => p.id === personaId)) return undefined;
+    let cancelled = false;
+    setLoading(true);
+    setTimelineError(false);
+    (async () => {
+      const { data, error } = await api.GET("/patients/{patient_id}/timeline", {
+        params: { path: { patient_id: personaId } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setTimelineError(true);
+        setApiItems([]);
+      } else {
+        setApiItems(normalizeTimeline(data));
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [personaId]);
 
   React.useEffect(() => {
     if (share !== "creating") return;
@@ -396,7 +458,7 @@ export default function Screen() {
   const hair = brand.neutralColor;
   const muted = { color: brand.primaryColor, opacity: 0.78 };
 
-  const entries = persona ? persona.timeline : [];
+  const entries = persona ? (mockPersona ? persona.timeline : apiItems) : [];
   const visible = entries.filter((e) =>
     e.gap ? filter === "all" : filter === "all" || e.src === filter,
   );
@@ -552,7 +614,15 @@ export default function Screen() {
             </div>
           )}
 
-          {!loading && tab === "story" && (
+          {!loading && tab === "story" && timelineError && (
+            <section className="mt-8" aria-label="Merged timeline">
+              <p className="text-sm" style={muted}>
+                Your timeline did not load. Try again in a moment.
+              </p>
+            </section>
+          )}
+
+          {!loading && tab === "story" && !timelineError && (
             <section className="mt-8" aria-label="Merged timeline">
               <Frame>
                 <div className="grid grid-cols-1 sm:grid-cols-3">
@@ -665,9 +735,11 @@ export default function Screen() {
                             <h3 className="text-base font-semibold">{e.t}</h3>
                             <Tag src={e.src} />
                           </div>
-                          <p className="mt-1 text-sm" style={muted}>
-                            {e.by}
-                          </p>
+                          {e.by && (
+                            <p className="mt-1 text-sm" style={muted}>
+                              {e.by}
+                            </p>
+                          )}
                           {e.note && (
                             <p className="mt-2 max-w-2xl text-base leading-relaxed">{e.note}</p>
                           )}
