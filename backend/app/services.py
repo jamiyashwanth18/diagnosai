@@ -17,6 +17,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import scoring
+from app.conditions.active_pack import resolve_override_pack
+from app.conditions.loader import evaluate_criteria as evaluate_pack_criteria
 from app.errors import (
     fhir_resource_not_found,
     ingest_job_not_found,
@@ -467,6 +469,36 @@ def _criterion_source_ids(
     return sources
 
 
+def _score_with_pack(pack, criteria_met: dict[str, bool]) -> tuple[str, str]:
+    """The tier and one-line reason for a newly supplied condition pack (AC-049): the
+    same minimum-criteria-met and threshold rule app/scoring.py applies for axSpA, but
+    driven entirely by this pack's own weights and thresholds, so a brand-new
+    condition scores correctly from its own configuration alone, with no change to
+    app/scoring.py itself.
+    """
+    met_count = sum(1 for met in criteria_met.values() if met)
+    if met_count < pack.min_criteria_met_to_score:
+        return (
+            "Insufficient history",
+            f"No {pack.name} criterion is supported by the reachable history on file.",
+        )
+    total_weight = sum(pack.weights.values()) or 1.0
+    weighted_score = (
+        sum(pack.weights.get(name, 0.0) for name, met in criteria_met.items() if met) / total_weight
+    )
+    if weighted_score >= pack.high_threshold:
+        tier = "High"
+    elif weighted_score >= pack.moderate_threshold:
+        tier = "Moderate"
+    else:
+        tier = "Low"
+    reason = (
+        f"{met_count} of {len(pack.criteria)} {pack.name} criteria met supports a "
+        f"{tier.lower()} tier."
+    )
+    return tier, reason
+
+
 def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool = True) -> Score:
     """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
     criteria rules are evaluated from the patient's intake answers and the clinical
@@ -498,19 +530,34 @@ def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool
     resource_evidence = _elevated_lab_evidence(resources)
     intake = _latest_intake(db, patient.id)
 
-    criteria_met = scoring.evaluate_criteria(
-        stiffness=intake.stiffness if intake else None,
-        night_pain=intake.night_pain if intake else None,
-        nsaid_response=intake.nsaid_response if intake else None,
-        family_history=intake.family_history if intake else None,
-        body_map=intake.body_map if intake else None,
-        has_sacroiliitis_evidence=_has_sacroiliitis_evidence(red_flags, extracted_signals),
-        has_elevated_crp=bool(resource_evidence),
-    )
-    for criterion, met in _red_flag_criteria_met(red_flags).items():
-        criteria_met[criterion] = criteria_met[criterion] or met
+    # A newly supplied condition pack configuration takes over scoring entirely
+    # (AC-049): nothing axSpA-specific below (its criterion-keyword sourcing, its
+    # model-artifact weighting, its named-alternative capping) applies to a condition
+    # it never described, so a supplied pack is read purely through the generic
+    # loader and scored from its own configured weights and thresholds instead.
+    override_pack = resolve_override_pack()
+    pack_inputs = {
+        "stiffness": intake.stiffness if intake else None,
+        "night_pain": intake.night_pain if intake else None,
+        "nsaid_response": intake.nsaid_response if intake else None,
+        "family_history": intake.family_history if intake else None,
+        "body_map": intake.body_map if intake else None,
+        "has_sacroiliitis_evidence": _has_sacroiliitis_evidence(red_flags, extracted_signals),
+        "has_elevated_crp": bool(resource_evidence),
+    }
     conflicting_labels = _conflicting_labels(resources)
-    tier, reason = scoring.score_tier(criteria_met, has_named_alternative=bool(conflicting_labels))
+    if override_pack is not None:
+        pack_criteria = override_pack.criteria
+        criteria_met = evaluate_pack_criteria(override_pack, pack_inputs)
+        tier, reason = _score_with_pack(override_pack, criteria_met)
+    else:
+        pack_criteria = scoring.CRITERIA
+        criteria_met = scoring.evaluate_criteria(**pack_inputs)
+        for criterion, met in _red_flag_criteria_met(red_flags).items():
+            criteria_met[criterion] = criteria_met[criterion] or met
+        tier, reason = scoring.score_tier(
+            criteria_met, has_named_alternative=bool(conflicting_labels)
+        )
 
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
     top_evidence.extend(resource_evidence)
@@ -518,12 +565,16 @@ def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool
         {"description": signal.description, "source_id": signal.fhir_resource_id}
         for signal in extracted_signals
     )
-    criterion_sources = _criterion_source_ids(
-        criteria_met=criteria_met,
-        intake=intake,
-        red_flags=red_flags,
-        resource_evidence=resource_evidence,
-        extracted_signals=extracted_signals,
+    criterion_sources = (
+        {}
+        if override_pack is not None
+        else _criterion_source_ids(
+            criteria_met=criteria_met,
+            intake=intake,
+            red_flags=red_flags,
+            resource_evidence=resource_evidence,
+            extracted_signals=extracted_signals,
+        )
     )
     score = db.get(Score, patient.id)
     if score is None:
@@ -536,15 +587,19 @@ def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool
     score.evidence_against = _evidence_against(conflicting_labels) + _counter_evidence(resources)
     score.conflicting_labels = conflicting_labels
     score.suggested_workup = (
-        _missing_data_needs(criteria_met)
-        if tier == "Insufficient history"
-        else _WORKUP_BY_TIER[tier]
+        []
+        if override_pack is not None
+        else (
+            _missing_data_needs(criteria_met)
+            if tier == "Insufficient history"
+            else _WORKUP_BY_TIER[tier]
+        )
     )
     score.created_at = datetime.now(UTC)
     db.flush()
 
     db.execute(delete(CriteriaResult).where(CriteriaResult.patient_id == patient.id))
-    for criterion in scoring.CRITERIA:
+    for criterion in pack_criteria:
         db.add(
             CriteriaResult(
                 id=str(uuid4()),
