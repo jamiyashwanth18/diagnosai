@@ -8,6 +8,7 @@ import csv
 import io
 import json
 import os
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -41,6 +42,7 @@ from app.models import (
     InviteLink,
     Patient,
     Persona,
+    PipelineJob,
     Score,
     ShareLink,
     TimelineItem,
@@ -409,7 +411,7 @@ def _criterion_source_ids(
     return sources
 
 
-def trigger_score(db: Session, patient_id: str) -> Score:
+def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool = True) -> Score:
     """(Re)score a patient with the rules-plus-model engine (US-014): the ASAS/SPARTAN
     criteria rules are evaluated from the patient's intake answers and the clinical
     evidence already found on their record (red-flag timeline findings, an elevated
@@ -420,6 +422,12 @@ def trigger_score(db: Session, patient_id: str) -> Score:
     Re-scoring unchanged data always reproduces the identical tier and criteria
     (AC-034): nothing here fits or updates the model, and the criteria rules are pure
     functions of the patient's current intake answers and evidence.
+
+    `extract_signals_enabled` is False only for the ingest-to-summary demo path
+    (US-027, AC-065): that path must land in under 60 seconds and without depending on
+    an LLM credential being configured (NFR-001, NFR-016), so it skips the
+    network-bound signal extraction step rather than risk its latency or a missing
+    credential.
     """
     patient = get_patient_or_404(db, patient_id)
     red_flags = list(
@@ -429,7 +437,7 @@ def trigger_score(db: Session, patient_id: str) -> Score:
             )
         ).all()
     )
-    extracted_signals = extract_signals(db, patient.id)
+    extracted_signals = extract_signals(db, patient.id) if extract_signals_enabled else []
     resources = list_fhir_resources(db, patient.id)
     resource_evidence = _elevated_lab_evidence(resources)
     intake = _latest_intake(db, patient.id)
@@ -1259,6 +1267,44 @@ def ingest_persona(
         id=str(uuid4()),
         persona_id=job_persona_id,
         status="completed",
+        created_at=datetime.now(UTC),
+    )
+    db.add(job)
+    db.flush()
+    db.commit()
+    return job
+
+
+def run_demo_pipeline(
+    db: Session, persona_id: str, bundle_text: str, claims_text: str
+) -> PipelineJob:
+    """Run the ingest-to-summary demo path for one supplied persona, end to end, in a
+    single timed call (US-027): ingest its bundle and claims file, score the resulting
+    patient, and produce their clinician case summary. Skips the network-bound signal
+    extraction step (US-025) so the run never depends on an LLM credential being
+    configured and stays inside the demo's 60-second budget (AC-065, NFR-001).
+
+    Records a `PipelineJob` with the run's measured duration in milliseconds so the
+    budget can be checked, not assumed.
+    """
+    started = time.monotonic()
+    ingest_job = ingest_persona(db, persona_id, bundle_text, claims_text)
+    patient = db.scalars(
+        select(Patient)
+        .where(Patient.persona_id == ingest_job.persona_id)
+        .order_by(Patient.created_at.desc())
+    ).first()
+    if patient is None:
+        raise invalid_ingest_format()
+    trigger_score(db, patient.id, extract_signals_enabled=False)
+    get_case_summary(db, patient.id)
+    duration_ms = int((time.monotonic() - started) * 1000)
+    job = PipelineJob(
+        id=str(uuid4()),
+        persona_id=persona_id,
+        patient_id=patient.id,
+        status="completed",
+        duration_ms=duration_ms,
         created_at=datetime.now(UTC),
     )
     db.add(job)

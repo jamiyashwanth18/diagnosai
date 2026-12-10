@@ -14,8 +14,15 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.database import Base
-from app.models import FhirResource, IngestJob
-from app.services import SUPPORTED_RESOURCE_TYPES, ingest_persona, list_patients
+from app.models import FhirResource, IngestJob, PipelineJob
+from app.services import (
+    SUPPORTED_RESOURCE_TYPES,
+    get_case_summary,
+    ingest_persona,
+    list_patients,
+    run_demo_pipeline,
+    trigger_score,
+)
 
 
 @pytest.fixture
@@ -91,3 +98,49 @@ def test_ac012_invalid_claims_file_is_rejected_with_no_partial_record(db: Sessio
     assert exc_info.value.status_code == 400
     assert list_patients(db) == []
     assert db.scalars(select(IngestJob)).all() == []
+
+
+def test_ac065_demo_path_produces_a_case_summary_in_under_sixty_seconds(db: Session) -> None:
+    job = run_demo_pipeline(db, "P-9005", _bundle("P-9005"), _claims("P-9005"))
+
+    assert job.status == "completed"
+    assert job.persona_id == "P-9005"
+    assert job.duration_ms < 60_000
+
+    patient = next(p for p in list_patients(db) if p.persona_id == "P-9005")
+    assert job.patient_id == patient.id
+
+    stored = db.scalars(select(PipelineJob).where(PipelineJob.id == job.id)).one()
+    assert stored.duration_ms == job.duration_ms
+
+    summary = get_case_summary(db, patient.id)
+    assert summary is not None
+    assert summary.tier is not None
+
+
+def _bundle_with_report_text(persona: str) -> str:
+    """A bundle like `_bundle`, but whose DiagnosticReport carries free text, so
+    scoring it would reach signal extraction were it not skipped.
+    """
+    bundle = json.loads(_bundle(persona))
+    for entry in bundle["entry"]:
+        if entry["resource"]["resourceType"] == "DiagnosticReport":
+            entry["resource"]["conclusion"] = "Findings consistent with sacroiliitis."
+    return json.dumps(bundle)
+
+
+def test_ac065_demo_path_does_not_require_an_llm_credential(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The demo path skips signal extraction, so it must not fail when no LLM
+    credential is configured (NFR-001, NFR-016), even though scoring would otherwise
+    read report text that triggers it (as the second assertion below confirms).
+    """
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    job = run_demo_pipeline(db, "P-9006", _bundle_with_report_text("P-9006"), _claims("P-9006"))
+    assert job.status == "completed"
+
+    patient = next(p for p in list_patients(db) if p.persona_id == "P-9006")
+    with pytest.raises(HTTPException) as exc_info:
+        trigger_score(db, patient.id, extract_signals_enabled=True)
+    assert exc_info.value.status_code == 503
