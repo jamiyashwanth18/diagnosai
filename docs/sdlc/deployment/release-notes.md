@@ -3,6 +3,16 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 41dba26f149b — 2026-12-10
+
+**Commit:** `41dba26`
+
+**Delivered:**
+- US-011: Plain-language visit-prep sheet
+- US-014: Rules-plus-model risk tier
+- US-017: Insufficient-history tier, never false reassurance
+- US-018: Flagged-then-negative-workup outcome capture
+
 ## d94109f54d0e — 2026-12-10
 
 **Commit:** `d94109f`
