@@ -188,6 +188,59 @@ describe("HealthStory", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-032] shows the plain, non-alarming post-workup update from the visit-prep sheet", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/visit-prep") {
+        return apiOk({
+          timeline: [
+            { date: "2026-01-10T00:00:00Z", description: "Six visits for back pain since 2019." },
+          ],
+          patterns: ["Morning stiffness lasting about 50 minutes, most days."],
+          questions: ["Would blood work be a reasonable next step for me?"],
+          postWorkupUpdate:
+            "Your inflammation tests came back clear. That question is settled, and nothing here needs an urgent step.",
+        });
+      }
+      return apiOk({ timeline: [], gaps: [] });
+    });
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Ana Souza", {}, { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+
+    expect(await screen.findByText("What your workup settled")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Your inflammation tests came back clear. That question is settled, and nothing here needs an urgent step.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-032] shows no post-workup update panel when none has been recorded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.GET).mockImplementation(async (path: string) => {
+      if (path === "/patients/{patient_id}/visit-prep") {
+        return apiOk({
+          timeline: [
+            { date: "2026-01-10T00:00:00Z", description: "Six visits for back pain since 2019." },
+          ],
+          patterns: ["Morning stiffness lasting about 50 minutes, most days."],
+          questions: ["Would blood work be a reasonable next step for me?"],
+          postWorkupUpdate: null,
+        });
+      }
+      return apiOk({ timeline: [], gaps: [] });
+    });
+    renderScreen({ personaId: "real-persona-9", label: "Ana Souza", patientId: "patient-9" });
+
+    await screen.findByText("Ana Souza", {}, { timeout: 2000 });
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+    await screen.findByText(/Six visits for back pain since 2019\./);
+
+    expect(screen.queryByText("What your workup settled")).toBeNull();
+  });
+
   it("[AC-029] shows no risk score, risk tier or named likely disease on the API-backed visit-prep sheet", async () => {
     const user = userEvent.setup();
     vi.mocked(api.GET).mockImplementation(async (path: string) => {
