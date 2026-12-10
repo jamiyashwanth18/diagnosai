@@ -1,6 +1,12 @@
 """Unit tests for the ASAS/SPARTAN rules-plus-model scoring engine (app/scoring.py)."""
 
 from app import scoring
+from app.conditions.packs.axspa import PACK
+
+
+def test_ac048_criteria_and_tiers_are_sourced_from_the_axspa_condition_pack() -> None:
+    assert scoring.CRITERIA == PACK.criteria
+    assert "Inflammatory back pain" in scoring.CRITERIA
 
 
 def test_ac033_tier_is_always_one_of_the_four_allowed_values() -> None:
