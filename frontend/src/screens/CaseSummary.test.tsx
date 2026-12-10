@@ -382,6 +382,42 @@ describe("CaseSummary", () => {
     expect(screen.queryByText("Tier lowered to Low")).not.toBeInTheDocument();
   });
 
+  it("[AC-056] lists the suggested workup items each with a short reason", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Suggested workup"));
+
+    expect(await screen.findByText("CRP")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "No inflammatory marker since 2019. A current value either supports or weakens the flag.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("HLA-B27")).toBeInTheDocument();
+    expect(await screen.findByText("SI-joint MRI")).toBeInTheDocument();
+    expect(await screen.findByText("Rheumatology referral")).toBeInTheDocument();
+  });
+
+  it("[AC-057] presents the workup as suggestions only, with no ordering, scheduling or billing action", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Suggested workup"));
+    await screen.findByText("CRP");
+
+    expect(
+      await screen.findByText(
+        "Suggestions only. DiagnosAI does not order, schedule, treat or bill, and it does not diagnose.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /schedule/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /bill/i })).not.toBeInTheDocument();
+  });
+
   it("[AC-030] creating a share link calls the share endpoint and shows the link and QR code", async () => {
     vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
     vi.mocked(api.POST).mockResolvedValue(

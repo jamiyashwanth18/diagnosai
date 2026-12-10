@@ -62,20 +62,30 @@ def configured_services() -> dict[str, bool]:
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
 
 
-# The suggested workup items shown for each tier the rules-plus-model engine can
-# produce (AC-033); "Insufficient history" instead gets its own "what we need" list,
-# built per patient by _missing_data_needs from the ASAS/SPARTAN criteria left unmet.
+# The suggested workup items shown for a flagged (High or Moderate) tier (AC-056):
+# the same candidate items apply at either tier, since both warrant the clinician's
+# attention. "Insufficient history" instead gets its own "what we need" list, built
+# per patient by _missing_data_needs from the ASAS/SPARTAN criteria left unmet.
+_FLAGGED_TIER_WORKUP: list[dict[str, str]] = [
+    {"item": "CRP", "reason": "An elevated level corroborates an inflammatory process."},
+    {"item": "ESR", "reason": "A second, complementary marker of systemic inflammation."},
+    {
+        "item": "HLA-B27",
+        "reason": "Supports classification when inflammatory markers and history align.",
+    },
+    {
+        "item": "SI-joint MRI",
+        "reason": "Confirms or rules out imaging evidence of sacroiliitis.",
+    },
+    {
+        "item": "Rheumatology referral",
+        "reason": "A specialist assessment is warranted given the suspicion of axSpA.",
+    },
+]
+
 _WORKUP_BY_TIER: dict[str, list[dict[str, str]]] = {
-    "High": [
-        {
-            "item": "HLA-B27",
-            "reason": "Supports classification when inflammatory markers and history align.",
-        },
-        {"item": "CRP", "reason": "An elevated level corroborates an inflammatory process."},
-    ],
-    "Moderate": [
-        {"item": "CRP", "reason": "Clarifies whether an inflammatory process is present."},
-    ],
+    "High": _FLAGGED_TIER_WORKUP,
+    "Moderate": _FLAGGED_TIER_WORKUP,
     "Low": [],
     "Insufficient history": [],
 }

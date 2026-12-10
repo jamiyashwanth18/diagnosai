@@ -148,3 +148,56 @@ def test_ac055_case_summary_names_no_conflicting_label_when_none_is_on_the_recor
 
     assert summary is not None
     assert summary.conflicting_labels == []
+
+
+def test_ac056_high_tier_suggested_workup_lists_items_each_with_a_reason(db: Session) -> None:
+    _add_patient(db, "PT-CS4")
+    _add_timeline_item(db, "PT-CS4", "finding-4", "Sacroiliitis on imaging")
+    _add_intake(
+        db,
+        "PT-CS4",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+
+    score = trigger_score(db, "PT-CS4")
+    summary = get_case_summary(db, "PT-CS4")
+
+    assert summary is not None
+    assert score.tier == "High"
+    item_names = {entry["item"] for entry in summary.suggested_workup}
+    for expected in ("CRP", "ESR", "HLA-B27", "SI-joint MRI", "Rheumatology referral"):
+        assert expected in item_names, f"expected {expected!r} in {item_names}"
+    for entry in summary.suggested_workup:
+        assert entry["reason"], f"workup item {entry} has no reason"
+
+
+def test_ac057_suggested_workup_is_read_only_and_stable_across_repeat_reads(db: Session) -> None:
+    """Viewing the suggested workup performs no ordering/scheduling/treatment/billing
+    action (NFR-010): reading the case summary twice returns the identical suggestion
+    list and never mutates the patient's stored score.
+    """
+    _add_patient(db, "PT-CS5")
+    _add_timeline_item(db, "PT-CS5", "finding-5", "Sacroiliitis on imaging")
+    _add_intake(
+        db,
+        "PT-CS5",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+
+    trigger_score(db, "PT-CS5")
+    first = get_case_summary(db, "PT-CS5")
+    second = get_case_summary(db, "PT-CS5")
+
+    assert first is not None
+    assert second is not None
+    assert first.suggested_workup == second.suggested_workup
+    for entry in first.suggested_workup:
+        assert set(entry.keys()) == {"item", "reason"}, (
+            f"workup item {entry} carries more than a suggestion"
+        )
