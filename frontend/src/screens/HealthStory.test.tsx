@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
@@ -10,6 +11,16 @@ import Screen from "./HealthStory";
 vi.mock("@/api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn() },
 }));
+
+const FORBIDDEN_TERMS = [
+  /risk score/i,
+  /risk tier/i,
+  /high risk/i,
+  /low risk/i,
+  /ankylosing spondylitis/i,
+  /axial spondyloarthritis/i,
+  /axSpA/i,
+];
 
 function renderScreen(state?: unknown) {
   return render(
@@ -127,6 +138,27 @@ describe("HealthStory", () => {
 
     expect(
       await screen.findByText("Your timeline did not load. Try again in a moment."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-027] shows no risk score, risk tier or named likely disease on the merged timeline or visit-prep sheet", async () => {
+    const user = userEvent.setup();
+    renderScreen({ personaId: "hero-07", label: "Jonah Breslin", patientId: "patient-7" });
+
+    await screen.findByText("Jonah Breslin", {}, { timeout: 2000 });
+    for (const term of FORBIDDEN_TERMS) {
+      expect(screen.queryByText(term)).toBeNull();
+    }
+
+    await user.click(screen.getByRole("button", { name: "Visit prep" }));
+    expect(await screen.findByText("What your workup settled")).toBeInTheDocument();
+    for (const term of FORBIDDEN_TERMS) {
+      expect(screen.queryByText(term)).toBeNull();
+    }
+    expect(
+      screen.getByText(
+        /This sheet describes what is already in your records and what you told us\. It/,
+      ),
     ).toBeInTheDocument();
   });
 });
