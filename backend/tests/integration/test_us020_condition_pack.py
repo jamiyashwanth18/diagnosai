@@ -48,6 +48,30 @@ def _supplied_broken_new_condition_pack():
         broken_path.unlink(missing_ok=True)
 
 
+@contextmanager
+def _axspa_pack_configuration_replaced_with_a_broken_version():
+    """Replaces the real axSpA condition pack configuration file with a malformed
+    version missing its required `criteria` section, named axspa-pack-broken.json
+    alongside the original (TC-135's precondition), then restores the original axSpA
+    configuration file afterward."""
+    import app.conditions.packs.axspa as axspa_module
+
+    config_path = axspa_module._CONFIG_PATH
+    original_content = config_path.read_text()
+    broken_config = {
+        key: value for key, value in json.loads(original_content).items() if key != "criteria"
+    }
+    broken_content = json.dumps(broken_config)
+    broken_path = config_path.parent / "axspa-pack-broken.json"
+    broken_path.write_text(broken_content)
+    config_path.write_text(broken_content)
+    try:
+        yield broken_path
+    finally:
+        config_path.write_text(original_content)
+        broken_path.unlink(missing_ok=True)
+
+
 _INTAKE_ANSWERS = {
     "stiffness": "Yes, worse after rest, inflammatory pattern",
     "nightPain": "Wakes me at night",
@@ -180,11 +204,14 @@ def test_tc135_malformed_axspa_pack_configuration_fails_scoring_clearly(
 
     monkeypatch.setenv(_CREDENTIAL_ENV_VAR, "api-key-DEMO-123")
     monkeypatch.setattr("app.services._call_llm", _fake_call_llm)
-    score_response = auth_client.post(f"/patients/{patient_id}/score")
-    assert score_response.status_code == 202, score_response.text
-    job_id = score_response.json()["job_id"]
 
-    status_response = auth_client.get(f"/ingest/{job_id}")
+    with _axspa_pack_configuration_replaced_with_a_broken_version():
+        score_response = auth_client.post(f"/patients/{patient_id}/score")
+        assert score_response.status_code == 202, score_response.text
+        job_id = score_response.json()["jobId"]
+
+        status_response = auth_client.get(f"/ingest/{job_id}")
+
     assert status_response.status_code == 200, status_response.text
     status_body = status_response.json()
     assert status_body["status"] == "failed"
