@@ -363,6 +363,62 @@ def _evidence_against(conflicting_labels: list[dict]) -> list[dict]:
     ]
 
 
+# A keyword in a DiagnosticReport/DocumentReference's own free text to the ASAS/SPARTAN
+# criterion it would otherwise support (AC-036): when one of these appears negated
+# (preceded by a negation marker such as "no " or "not "), the finding counts as
+# evidence against the axSpA flag rather than for it, linked to the record it came
+# from (AC-038).
+_COUNTER_EVIDENCE_CRITERION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "Inflammatory back pain": ("back pain", "stiffness", "worse after rest"),
+    "Positive NSAID response": ("nsaid",),
+    "Family history of axSpA": ("family history",),
+    "Elevated inflammatory markers (CRP)": ("crp",),
+    "Peripheral or extra-articular manifestation": ("peripheral", "extra-articular"),
+}
+
+# Words that negate a nearby criterion keyword (AC-036): found within a short window
+# immediately before the keyword, so "no morning stiffness" counts against the
+# "Inflammatory back pain" criterion but "stiffness" alone does not.
+_NEGATION_MARKERS = ("no ", "not ", "denies", "without", "negative for", "ruled out", "resolved")
+
+# How many characters before a matched keyword are checked for a negation marker.
+_NEGATION_WINDOW = 20
+
+
+def _counter_evidence(resources: list[FhirResource]) -> list[dict]:
+    """Evidence against the axSpA flag found directly in a report or note's own free
+    text (AC-036): a criterion-supporting phrase that is explicitly negated nearby
+    (e.g. "no morning stiffness", "symptoms not worse after rest") counts as evidence
+    against that finding, linked to the specific source record it came from (AC-038),
+    independent of (and additional to) any conflicting label found on the record.
+    """
+    items: list[dict] = []
+    for resource in resources:
+        if resource.resource_type not in SIGNAL_SOURCE_RESOURCE_TYPES:
+            continue
+        text = _resource_report_text(resource)
+        if not text.strip():
+            continue
+        lowered = text.lower()
+        for criterion, keywords in _COUNTER_EVIDENCE_CRITERION_KEYWORDS.items():
+            for keyword in keywords:
+                index = lowered.find(keyword)
+                if index == -1:
+                    continue
+                window = lowered[max(0, index - _NEGATION_WINDOW) : index]
+                if any(marker in window for marker in _NEGATION_MARKERS):
+                    items.append(
+                        {
+                            "description": (
+                                f"No {criterion.lower()} evidence found ('{keyword}' "
+                                f"negated): {text.strip()}"
+                            ),
+                            "source_id": resource.id,
+                        }
+                    )
+    return items
+
+
 def _criterion_source_ids(
     *,
     criteria_met: dict[str, bool],
@@ -477,7 +533,7 @@ def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool
     score.reason = reason
     score.top_evidence = top_evidence
     score.evidence_for = top_evidence
-    score.evidence_against = _evidence_against(conflicting_labels)
+    score.evidence_against = _evidence_against(conflicting_labels) + _counter_evidence(resources)
     score.conflicting_labels = conflicting_labels
     score.suggested_workup = (
         _missing_data_needs(criteria_met)

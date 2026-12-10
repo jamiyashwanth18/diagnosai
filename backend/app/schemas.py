@@ -100,12 +100,20 @@ class WorkupItemOut(ApiModel):
 
 
 class CaseSummaryResponse(ApiModel):
+    """The one-page case summary (US-022): the top card's tier and top evidence,
+    linked to source (AC-054), plus evidence for/against, named conflicting labels
+    and the ASAS/SPARTAN criteria met/missing, one click away (AC-055).
+    """
+
     # Null when the patient has not yet been scored (AC-035): no tier or criteria
     # list is shown until POST /patients/{id}/score has run.
     tier: str | None = None
     reason: str | None = None
     criteria: list[CriteriaResultOut] = []
     top_evidence: list[EvidenceItemOut] = []
+    evidence_for: list[EvidenceItemOut] = []
+    evidence_against: list[EvidenceItemOut] = []
+    conflicting_labels: list[ConflictingLabelOut] = []
     suggested_workup: list[WorkupItemOut] = []
 
 

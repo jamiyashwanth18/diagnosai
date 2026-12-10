@@ -370,7 +370,12 @@ export interface components {
             /** Persona */
             persona?: string | null;
         };
-        /** CaseSummaryResponse */
+        /**
+         * CaseSummaryResponse
+         * @description The one-page case summary (US-022): the top card's tier and top evidence,
+         *     linked to source (AC-054), plus evidence for/against, named conflicting labels
+         *     and the ASAS/SPARTAN criteria met/missing, one click away (AC-055).
+         */
         CaseSummaryResponse: {
             /** Tier */
             tier?: string | null;
@@ -386,6 +391,21 @@ export interface components {
              * @default []
              */
             topEvidence: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: components["schemas"]["ConflictingLabelOut"][];
             /**
              * Suggestedworkup
              * @default []
@@ -646,6 +666,21 @@ export interface components {
              * @default []
              */
             topEvidence: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: components["schemas"]["ConflictingLabelOut"][];
             /**
              * Suggestedworkup
              * @default []
