@@ -90,6 +90,17 @@ class FhirResourceOut(ApiModel):
     created_at: datetime
 
 
+class ExtractedSignalOut(ApiModel):
+    """One signal the LLM extraction service pulled from a report or note's free
+    text, linked back to the FhirResource it came from (AC-060)."""
+
+    id: str
+    patient_id: str
+    fhir_resource_id: str
+    description: str
+    created_at: datetime
+
+
 class StubResponse(ApiModel):
     """What a generated route returns until someone implements it.
 

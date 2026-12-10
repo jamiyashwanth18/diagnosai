@@ -48,3 +48,10 @@ def ingest_job_not_found() -> HTTPException:
 
 def invalid_invite_link() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "That invite link is not valid.")
+
+
+def llm_credential_missing() -> HTTPException:
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "No LLM API credential is configured, so signal extraction cannot run.",
+    )

@@ -135,6 +135,23 @@ class Decision(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 
+class ExtractedSignal(Base):
+    """One axSpA-relevant signal the LLM extraction service pulled from a report or
+    note's free text (US-025), linked back to the FhirResource it came from so the
+    case summary can show it tied to its source (AC-060).
+    """
+
+    __tablename__ = "extracted_signals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    fhir_resource_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("fhir_resources.id"), nullable=False
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
 class InviteLink(Base):
     """A patient's invite link (US-003): its token names the personas it offers."""
 

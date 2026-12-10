@@ -3,6 +3,7 @@ business logic for ingestion, timeline, scoring, worklist, case summary and deci
 (US-029). Routers stay thin HTTP wrappers; the rules tested in tests/unit live here.
 """
 
+import base64
 import csv
 import io
 import json
@@ -10,6 +11,7 @@ import os
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import anthropic
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -19,12 +21,14 @@ from app.errors import (
     invalid_claims_format,
     invalid_ingest_format,
     invalid_invite_link,
+    llm_credential_missing,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
 )
 from app.models import (
     Decision,
+    ExtractedSignal,
     FhirResource,
     IngestJob,
     InviteLink,
@@ -81,14 +85,145 @@ def get_patient_or_404(db: Session, patient_id: str) -> Patient:
     return patient
 
 
+# The environment variable the configured LLM API credential is read from (US-025,
+# AC-062). Named after the LLM provider's own SDK (`anthropic`), already in
+# requirements.txt, and documented in .env.example.
+LLM_CREDENTIAL_ENV_VAR = "ANTHROPIC_API_KEY"
+
+# Only these resource types' free text ever reaches extraction (AC-060); a report's
+# imaging pixels are never processed (AC-061, NFR-017).
+SIGNAL_SOURCE_RESOURCE_TYPES = ("DiagnosticReport", "DocumentReference")
+
+_SIGNAL_EXTRACTION_MODEL = "claude-3-5-haiku-latest"
+
+_SIGNAL_EXTRACTION_PROMPT = (
+    "You are a clinical assistant extracting axSpA-relevant signals (for example "
+    "sacroiliitis wording or inflammatory back pain) from the report or note text "
+    "below. Reply with a JSON array of short signal descriptions found in the text, "
+    "or an empty array when none are relevant. Reply with only the JSON array.\n\n"
+    "Text:\n{text}"
+)
+
+
+def _resource_report_text(resource: FhirResource) -> str:
+    """The free text of a DiagnosticReport/DocumentReference resource.
+
+    Reads only text fields and text-typed attachments, so an image attachment's
+    binary content is never decoded or inspected, however it is corrupted (AC-061,
+    NFR-017): only this function, never the attachment's bytes, decides what is
+    "read" from a report.
+    """
+    data = resource.data if isinstance(resource.data, dict) else {}
+    parts: list[str] = []
+    for field in ("conclusion", "description"):
+        value = data.get(field)
+        if isinstance(value, str) and value.strip():
+            parts.append(value)
+    narrative = data.get("text")
+    if isinstance(narrative, dict):
+        div = narrative.get("div")
+        if isinstance(div, str) and div.strip():
+            parts.append(div)
+    for list_field in ("presentedForm", "content"):
+        for entry in data.get(list_field) or []:
+            attachment = entry.get("attachment") if isinstance(entry, dict) else None
+            if not isinstance(attachment, dict):
+                continue
+            content_type = attachment.get("contentType") or ""
+            if content_type and not content_type.startswith("text/"):
+                # Never an image (or any other binary) attachment: its data is never
+                # read, decoded or otherwise processed (AC-061, NFR-017).
+                continue
+            title = attachment.get("title")
+            if isinstance(title, str) and title.strip():
+                parts.append(title)
+            encoded = attachment.get("data")
+            if isinstance(encoded, str) and encoded:
+                try:
+                    parts.append(base64.b64decode(encoded).decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    continue
+    return "\n".join(parts)
+
+
+def _call_llm(text: str) -> list[str]:
+    """Ask the configured LLM for the axSpA-relevant signals in `text`.
+
+    Raises llm_credential_missing() when no LLM API credential is configured, so a
+    caller is told clearly rather than the extraction failing silently (AC-062,
+    NFR-016).
+    """
+    api_key = os.getenv(LLM_CREDENTIAL_ENV_VAR)
+    if not api_key:
+        raise llm_credential_missing()
+    client = anthropic.Anthropic(api_key=api_key)
+    response = client.messages.create(
+        model=_SIGNAL_EXTRACTION_MODEL,
+        max_tokens=512,
+        messages=[{"role": "user", "content": _SIGNAL_EXTRACTION_PROMPT.format(text=text)}],
+    )
+    reply = "".join(
+        block.text for block in response.content if getattr(block, "type", None) == "text"
+    )
+    try:
+        signals = json.loads(reply)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(signals, list):
+        return []
+    return [signal.strip() for signal in signals if isinstance(signal, str) and signal.strip()]
+
+
+def extract_signals(db: Session, patient_id: str) -> list[ExtractedSignal]:
+    """Extract axSpA-relevant signals from a patient's report/note free text,
+    linked back to the FhirResource they came from (AC-060).
+
+    Only DiagnosticReport/DocumentReference resources are considered, and only
+    their text (AC-061, NFR-017). A patient with none of that text is never sent to
+    the LLM and never requires a credential. When such text exists, a missing LLM
+    credential is raised clearly before anything is read or written (AC-062,
+    NFR-016), rather than extraction silently returning nothing.
+    """
+    candidates = [
+        (resource, _resource_report_text(resource))
+        for resource in list_fhir_resources(db, patient_id)
+        if resource.resource_type in SIGNAL_SOURCE_RESOURCE_TYPES
+    ]
+    sources = [(resource, text) for resource, text in candidates if text.strip()]
+    if not sources:
+        return []
+    if not os.getenv(LLM_CREDENTIAL_ENV_VAR):
+        raise llm_credential_missing()
+
+    db.execute(delete(ExtractedSignal).where(ExtractedSignal.patient_id == patient_id))
+    signals: list[ExtractedSignal] = []
+    for resource, text in sources:
+        for description in _call_llm(text):
+            signal = ExtractedSignal(
+                id=str(uuid4()),
+                patient_id=patient_id,
+                fhir_resource_id=resource.id,
+                description=description,
+                created_at=datetime.now(UTC),
+            )
+            db.add(signal)
+            signals.append(signal)
+    db.flush()
+    return signals
+
+
 def trigger_score(db: Session, patient_id: str) -> Score:
-    """(Re)score a patient from the red flags already recorded on their timeline."""
+    """(Re)score a patient from the red flags already recorded on their timeline,
+    plus any signal the LLM extraction service pulls from their report/note text
+    (US-025, AC-060).
+    """
     patient = get_patient_or_404(db, patient_id)
     red_flags = db.scalars(
         select(TimelineItem).where(
             TimelineItem.patient_id == patient.id, TimelineItem.is_red_flag.is_(True)
         )
     ).all()
+    extracted_signals = extract_signals(db, patient.id)
     tier = _tier_for(len(red_flags))
     reason = (
         f"{len(red_flags)} red-flag finding(s) on the timeline support a {tier.lower()} tier."
@@ -96,6 +231,10 @@ def trigger_score(db: Session, patient_id: str) -> Score:
         else "No red-flag findings were found on the timeline."
     )
     top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
+    top_evidence.extend(
+        {"description": signal.description, "source_id": signal.fhir_resource_id}
+        for signal in extracted_signals
+    )
     score = db.get(Score, patient.id)
     if score is None:
         score = Score(patient_id=patient.id, created_at=datetime.now(UTC))
