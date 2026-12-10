@@ -3,11 +3,11 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start narrative -->
-### DEPLOY-41dba26f149b · approved · source: deployment:41dba26f149b
+### DEPLOY-795f4ca5 · approved · source: deployment:795f4ca502ad
 
 _2026-12-10_
 
-DiagnosAI version 41dba26f149b is live in production, accessible via a dedicated frontend URL with a corresponding backend API endpoint.
+Deployment of version 795f4ca502ad is live. Frontend and backend endpoints are both reachable at the URLs provided.
 
-Status: live. Version: 41dba26f149b. Frontend URL: https://p2b51d588dc24.d3j61xaup4zgrx.amplifyapp.com. Backend URL: https://35-167-193-54.sslip.io/apps/2b51d588dc24/. No additional deployment metadata (date of release approval, deployer, rollback plan, or linked test run) was provided in the input.
+Status: live. Version: 795f4ca502ad. Frontend URL: https://p2b51d588dc24.d3j61xaup4zgrx.amplifyapp.com. Backend URL: https://35-167-193-54.sslip.io/apps/2b51d588dc24/. No further details (deployer, timestamp, approval workflow, or rollback plan) were provided in the input.
 <!-- sdlc:auto:end narrative -->

@@ -3,6 +3,16 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 795f4ca502ad — 2026-12-10
+
+**Commit:** `795f4ca`
+
+**Delivered:**
+- US-012: Share case via link or QR code
+- US-015: Evidence for and against with conflicting labels
+- US-020: Pluggable condition pack
+- US-021: Risk-sorted worklist dashboard
+
 ## 41dba26f149b — 2026-12-10
 
 **Commit:** `41dba26`
