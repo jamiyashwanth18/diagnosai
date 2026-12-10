@@ -3,6 +3,10 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start history -->
+## v6 — 2026-12-10
+
+- generated: Regenerated the deployment phase(s) (model `claude-sonnet-5`, prompt `v11`)
+
 ## v5 — 2026-12-09
 
 - generated: Regenerated the deployment phase(s) (model `claude-sonnet-5`, prompt `v11`)

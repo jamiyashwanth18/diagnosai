@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 1359e981400f — 2026-12-10
+
+**Commit:** `1359e98`
+
+**Delivered:**
+- US-003: Patient persona selection via invite link
+- US-004: Ingest supplied synthetic FHIR bundles and claims
+- US-006: Browse and manage ingested patients
+
 ## 52aedd0a96be — 2026-12-09
 
 **Commit:** `52aedd0`
