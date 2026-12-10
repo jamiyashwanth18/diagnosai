@@ -2,6 +2,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import React from "react";
 
+import { useParams } from "react-router-dom";
+
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
@@ -432,6 +434,7 @@ const Rule = ({ className }) => (
 
 export default function Screen() {
   const navigate = useNavigate();
+  const { token } = useParams();
   const [idx, setIdx] = React.useState(0);
   const [tab, setTab] = React.useState("evidence");
   const [open, setOpen] = React.useState(null);
@@ -452,9 +455,18 @@ export default function Screen() {
   const [fresh, setFresh] = React.useState(false);
   const [resourceDetail, setResourceDetail] = React.useState(null);
   const [summary, setSummary] = React.useState({ status: "loading", data: null });
+  const [shareState, setShareState] = React.useState("idle");
+  const [shareData, setShareData] = React.useState(null);
+  const [shareError, setShareError] = React.useState("");
+  const [scoreResult, setScoreResult] = React.useState({ status: "loading", data: null });
   const timer = React.useRef(null);
 
-  const c = CASES[idx];
+  // AC-031: once a shared token has resolved, the persona it names is what this screen
+  // shows, in place of the worklist's current case, until a different token is opened.
+  const c = token
+    ? (summary.status === "ready" && CASES.find((item) => item.id === summary.data.personaId)) ||
+      CASES[0]
+    : CASES[idx];
   const outcome = outcomes[c.id];
   // AC-043: whether the tier was actually lowered comes from the workup-outcome
   // endpoint's own answer, not a client-side guess at the backend's rule.
@@ -482,7 +494,9 @@ export default function Screen() {
       setResourceDetail(null);
       return undefined;
     }
-    const ev = c.evidence.find((item) => item.id === open);
+    const ev = [...evFor, ...evAgainst, ...conflictItems, ...c.evidence].find(
+      (item) => item.id === open,
+    );
     if (!ev) return undefined;
     let cancelled = false;
     setResourceDetail({ status: "loading" });
@@ -501,6 +515,7 @@ export default function Screen() {
   // AC-033, AC-035: the tier and the ASAS/SPARTAN criteria shown come from the
   // rules-plus-model engine's own result, fetched fresh for the current patient.
   React.useEffect(() => {
+    if (token) return undefined;
     let cancelled = false;
     setSummary({ status: "loading", data: null });
     (async () => {
@@ -509,6 +524,60 @@ export default function Screen() {
       });
       if (cancelled) return;
       setSummary(error || !data ? { status: "error", data: null } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [c.id, token]);
+
+  // AC-031: a shared link or QR code resolves to the persona's case summary once the
+  // clinician opening it is authenticated.
+  React.useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+    setSummary({ status: "loading", data: null });
+    (async () => {
+      const { data, error } = await api.GET("/shared/{token}", { params: { path: { token } } });
+      if (cancelled) return;
+      setSummary(error || !data ? { status: "error", data: null } : { status: "ready", data });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // AC-030: the share link and QR code come from the share endpoint, not a client-side
+  // guess at the token or the image it encodes.
+  const createShare = async () => {
+    setShareState("busy");
+    setShareError("");
+    const { data, error } = await api.POST("/patients/{patient_id}/share", {
+      params: { path: { patient_id: c.id } },
+      body: { inviteToken: c.id },
+    });
+    if (error || !data) {
+      setShareError((error && error.detail) || "Could not create the share link. Try again.");
+      setShareState("error");
+      return;
+    }
+    setShareData(data);
+    setShareState("ready");
+  };
+
+  // AC-036, AC-037, AC-038: evidence for and against the flag, any conflicting label on
+  // the record, and the source_id that links each item to its source record, come from
+  // the scoring pipeline's own result for this patient.
+  React.useEffect(() => {
+    let cancelled = false;
+    setScoreResult({ status: "loading", data: null });
+    (async () => {
+      const outcome = await api.POST("/patients/{patient_id}/score", {
+        params: { path: { patient_id: c.id } },
+      });
+      if (cancelled) return;
+      const data = outcome && outcome.data;
+      const error = outcome && outcome.error;
+      setScoreResult(error || !data ? { status: "error", data: null } : { status: "ready", data });
     })();
     return () => {
       cancelled = true;
@@ -549,8 +618,42 @@ export default function Screen() {
   };
   const TierIcon =
     tier === "High" ? AlertCircle : tier === "Insufficient history" ? Clock : CheckCircle;
-  const evFor = c.evidence.filter((e) => e.dir === "for");
-  const evAgainst = c.evidence.filter((e) => e.dir === "against");
+
+  // AC-036, AC-038: once the scoring pipeline has answered for this patient, the for and
+  // against lists it returned replace the illustrative ones, each item keeping the
+  // source_id that links it to its source record.
+  const liveScore = scoreResult.status === "ready" ? scoreResult.data : null;
+  const liveEvidenceFor =
+    liveScore && Array.isArray(liveScore.evidenceFor) ? liveScore.evidenceFor : null;
+  const liveEvidenceAgainst =
+    liveScore && Array.isArray(liveScore.evidenceAgainst) ? liveScore.evidenceAgainst : null;
+
+  const evFor = liveEvidenceFor
+    ? liveEvidenceFor.map((item, i) => ({
+        id: "ev-for-" + i,
+        text: item.description,
+        res: { id: item.sourceId || null, type: null, date: null, origin: null },
+      }))
+    : c.evidence.filter((e) => e.dir === "for");
+  const evAgainst = liveEvidenceAgainst
+    ? liveEvidenceAgainst.map((item, i) => ({
+        id: "ev-against-" + i,
+        text: item.description,
+        res: { id: item.sourceId || null, type: null, date: null, origin: null },
+      }))
+    : c.evidence.filter((e) => e.dir === "against");
+
+  // AC-037: a conflicting label the scoring pipeline found on the record, named
+  // alongside why it may not fully explain the findings, linked to its source record.
+  const conflictingLabels =
+    liveScore && Array.isArray(liveScore.conflictingLabels) ? liveScore.conflictingLabels : [];
+  const conflictItems = conflictingLabels.map((cl, i) => ({
+    id: "conflict-" + i,
+    text: cl.label,
+    conflict: cl.label,
+    conflictNote: cl.explanation,
+    res: { id: cl.sourceId || null, type: null, date: null, origin: null },
+  }));
 
   // Stable across renders that don't touch open/resourceDetail/c: an inline component
   // recreated on every render would unmount and remount its buttons whenever unrelated
@@ -577,7 +680,13 @@ export default function Screen() {
                   className="mt-1 block text-[13px]"
                   style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
                 >
-                  {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
+                  {e.res.type ? (
+                    <>
+                      {e.res.type} {e.res.id}, {e.res.date}, source: {e.res.origin}
+                    </>
+                  ) : (
+                    <>Source record: {e.res.id || "not linked"}</>
+                  )}
                 </span>
                 {e.conflict ? (
                   <span
@@ -627,7 +736,7 @@ export default function Screen() {
                         {resourceDetail.data.resourceType}, {resourceDetail.data.id}
                       </dd>
                       <dt style={{ color: MUTED }}>Date</dt>
-                      <dd className="col-span-2">{e.res.date}</dd>
+                      <dd className="col-span-2">{e.res.date || resourceDetail.data.createdAt}</dd>
                       <dt style={{ color: MUTED }}>Source origin</dt>
                       <dd className="col-span-2">{resourceDetail.data.source}</dd>
                     </dl>
@@ -841,6 +950,7 @@ export default function Screen() {
           { key: "criteria", label: "ASAS / SPARTAN" },
           { key: "workup", label: "Suggested workup" },
           { key: "decision", label: "Decision and outcome" },
+          { key: "share", label: "Share" },
         ]}
         active={tab}
         onChange={(k) => {
@@ -878,6 +988,20 @@ export default function Screen() {
               )}
             </Frame>
           </div>
+        ) : null}
+
+        {tab === "evidence" && conflictItems.length ? (
+          <Frame className="mt-6">
+            <h2 className="text-[12px]" style={HEAD}>
+              Conflicting labels
+            </h2>
+            <p className="mt-2 text-[14px]" style={{ color: MUTED }}>
+              Named here because they may look like axSpA without fully explaining the findings.
+            </p>
+            <div className="mt-2">
+              <EvidenceList items={conflictItems} />
+            </div>
+          </Frame>
         ) : null}
 
         {tab === "criteria" ? (
@@ -1167,6 +1291,45 @@ export default function Screen() {
               ) : null}
             </Frame>
           </div>
+        ) : null}
+
+        {tab === "share" ? (
+          <Frame>
+            <h2 className="text-[12px]" style={HEAD}>
+              Share this case
+            </h2>
+            <p className="mt-2 text-[14px] leading-6" style={{ color: MUTED }}>
+              Create a link and a QR code so a clinician can open this case once they sign in.
+            </p>
+            {shareState === "idle" ? (
+              <Button className="mt-4" onClick={createShare}>
+                Create a share link
+              </Button>
+            ) : shareState === "busy" ? (
+              <p className="mt-4 text-[14px]" style={{ color: MUTED }} aria-live="polite">
+                Creating the share link…
+              </p>
+            ) : shareState === "error" ? (
+              <>
+                <p className="mt-4 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                  {shareError}
+                </p>
+                <Button className="mt-3" onClick={createShare}>
+                  Try again
+                </Button>
+              </>
+            ) : (
+              <div className="ds-in mt-4">
+                <p className="text-[14px] leading-6">
+                  Link for your clinician:{" "}
+                  <a href={shareData.shareUrl} style={{ color: brand.primaryColor }}>
+                    {shareData.shareUrl}
+                  </a>
+                </p>
+                <img className="mt-4" alt="QR code for this case" src={shareData.qrPayload} />
+              </div>
+            )}
+          </Frame>
         ) : null}
       </div>
 

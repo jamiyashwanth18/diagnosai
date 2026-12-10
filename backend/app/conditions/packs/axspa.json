@@ -1,0 +1,35 @@
+{
+  "name": "axSpA",
+  "criteria": [
+    { "name": "Inflammatory back pain", "weight": 0.25 },
+    { "name": "Positive NSAID response", "weight": 0.2 },
+    { "name": "Family history of axSpA", "weight": 0.15 },
+    { "name": "Elevated inflammatory markers (CRP)", "weight": 0.2 },
+    { "name": "Imaging or clinical evidence of sacroiliitis", "weight": 0.15 },
+    { "name": "Peripheral or extra-articular manifestation", "weight": 0.05 }
+  ],
+  "signals": {
+    "stiffness_positive": { "input": "stiffness", "type": "positive_answer" },
+    "night_pain_positive": { "input": "night_pain", "type": "positive_answer" },
+    "nsaid_response_positive": { "input": "nsaid_response", "type": "positive_answer" },
+    "family_history_positive": { "input": "family_history", "type": "positive_answer" },
+    "body_map_positive": { "input": "body_map", "type": "has_region" },
+    "sacroiliitis_evidence": { "input": "has_sacroiliitis_evidence", "type": "boolean" },
+    "elevated_crp": { "input": "has_elevated_crp", "type": "boolean" }
+  },
+  "rules": {
+    "Inflammatory back pain": ["stiffness_positive", "night_pain_positive"],
+    "Positive NSAID response": ["nsaid_response_positive"],
+    "Family history of axSpA": ["family_history_positive"],
+    "Elevated inflammatory markers (CRP)": ["elevated_crp"],
+    "Imaging or clinical evidence of sacroiliitis": ["sacroiliitis_evidence"],
+    "Peripheral or extra-articular manifestation": ["body_map_positive"]
+  },
+  "thresholds": {
+    "high": 0.66,
+    "moderate": 0.33
+  },
+  "scoring": {
+    "min_criteria_met_to_score": 1
+  }
+}

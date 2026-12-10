@@ -52,12 +52,16 @@ class _FakeScore:
         self.reason = "A reason."
         self.top_evidence: list[dict] = []
         self.suggested_workup: list[dict] = []
+        self.evidence_for: list[dict] = []
+        self.evidence_against: list[dict] = []
+        self.conflicting_labels: list[dict] = []
 
 
 class _FakeCriterion:
-    def __init__(self, criterion: str, met: bool) -> None:
+    def __init__(self, criterion: str, met: bool, source_id: str | None = None) -> None:
         self.criterion = criterion
         self.met = met
+        self.source_id = source_id
 
 
 def _scored_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
@@ -84,7 +88,9 @@ def test_ac033_score_endpoint_returns_the_tier_and_criteria(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["tier"] == "High"
-    assert body["criteria"] == [{"criterion": "Inflammatory back pain", "met": True}]
+    assert body["criteria"] == [
+        {"criterion": "Inflammatory back pain", "met": True, "sourceId": None}
+    ]
 
 
 def test_ac035_case_summary_lists_criteria_for_a_scored_patient(
@@ -102,7 +108,9 @@ def test_ac035_case_summary_lists_criteria_for_a_scored_patient(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["tier"] == "High"
-    assert body["criteria"] == [{"criterion": "Inflammatory back pain", "met": True}]
+    assert body["criteria"] == [
+        {"criterion": "Inflammatory back pain", "met": True, "sourceId": None}
+    ]
 
 
 def test_ac035_case_summary_has_no_tier_or_criteria_before_scoring(

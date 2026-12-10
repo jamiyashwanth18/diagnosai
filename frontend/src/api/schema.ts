@@ -297,6 +297,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients/{patient_id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Share */
+        post: operations["create_share_patients__patient_id__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve Shared Case */
+        get: operations["resolve_shared_case_shared__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -359,15 +393,32 @@ export interface components {
             suggestedWorkup: components["schemas"]["WorkupItemOut"][];
         };
         /**
+         * ConflictingLabelOut
+         * @description A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that
+         *     may look like axSpA, named alongside why it may not fully explain the findings
+         *     (AC-037), and linked to the specific source record it came from (AC-038).
+         */
+        ConflictingLabelOut: {
+            /** Label */
+            label: string;
+            /** Explanation */
+            explanation: string;
+            /** Sourceid */
+            sourceId?: string | null;
+        };
+        /**
          * CriteriaResultOut
          * @description One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
-         *     whether it was met or missing (AC-035).
+         *     whether it was met or missing (AC-035). `source_id` links this flag to the
+         *     specific source record it came from, for 100% of flags (AC-038, NFR-012).
          */
         CriteriaResultOut: {
             /** Criterion */
             criterion: string;
             /** Met */
             met: boolean;
+            /** Sourceid */
+            sourceId?: string | null;
         };
         /** CurrentUser */
         CurrentUser: {
@@ -394,7 +445,11 @@ export interface components {
             /** Createdat */
             createdAt?: string | null;
         };
-        /** EvidenceItemOut */
+        /**
+         * EvidenceItemOut
+         * @description One evidence item for or against the axSpA flag (AC-036), linked to the
+         *     specific source record it came from (AC-038, NFR-012).
+         */
         EvidenceItemOut: {
             /** Description */
             description: string;
@@ -520,7 +575,8 @@ export interface components {
          * ScoreTriggerResponse
          * @description The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
          *     single tier, taken from High, Moderate, Low or Insufficient history, with the
-         *     criteria_result list that supports it (AC-035).
+         *     criteria_result list that supports it (AC-035), the evidence for and against the
+         *     flag (AC-036), and any conflicting labels found on the record (AC-037).
          */
         ScoreTriggerResponse: {
             /**
@@ -535,6 +591,68 @@ export interface components {
              * @default []
              */
             criteria: components["schemas"]["CriteriaResultOut"][];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: components["schemas"]["ConflictingLabelOut"][];
+        };
+        /**
+         * ShareRequest
+         * @description The invite token the patient's own session is scoped to (AC-030); the share
+         *     service refuses to create a link for a persona this token is not bound to.
+         */
+        ShareRequest: {
+            /** Invitetoken */
+            inviteToken: string;
+        };
+        /**
+         * ShareResponse
+         * @description The shareable link and QR payload issued for a persona's case (AC-030).
+         */
+        ShareResponse: {
+            /** Shareurl */
+            shareUrl: string;
+            /** Qrpayload */
+            qrPayload: string;
+        };
+        /**
+         * SharedCaseResponse
+         * @description What an authenticated clinician reaches by resolving a share token (AC-031):
+         *     the persona's case summary, with the persona it belongs to.
+         */
+        SharedCaseResponse: {
+            /** Tier */
+            tier?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Criteria
+             * @default []
+             */
+            criteria: components["schemas"]["CriteriaResultOut"][];
+            /**
+             * Topevidence
+             * @default []
+             */
+            topEvidence: components["schemas"]["EvidenceItemOut"][];
+            /**
+             * Suggestedworkup
+             * @default []
+             */
+            suggestedWorkup: components["schemas"]["WorkupItemOut"][];
+            /** Personaid */
+            personaId: string;
         };
         /**
          * StubResponse
@@ -658,6 +776,11 @@ export interface components {
             reason: string;
             /** Historylink */
             historyLink: string;
+            /**
+             * Historyreachable
+             * @default
+             */
+            historyReachable: string;
         };
         /** WorkupItemOut */
         WorkupItemOut: {
@@ -1172,7 +1295,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
-                page_size?: number;
+                pageSize?: number;
             };
             header?: never;
             path?: never;
@@ -1299,6 +1422,100 @@ export interface operations {
                 };
             };
             /** @description The invite link is not valid. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_share_patients__patient_id__share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareResponse"];
+                };
+            };
+            /** @description That invite token is not authorized to share this patient's case. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No patient was found with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The visit-prep sheet is not ready yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_shared_case_shared__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedCaseResponse"];
+                };
+            };
+            /** @description No share link was found with that token. */
             404: {
                 headers: {
                     [name: string]: unknown;

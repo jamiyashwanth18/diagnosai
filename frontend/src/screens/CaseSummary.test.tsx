@@ -26,6 +26,16 @@ function renderScreen() {
   );
 }
 
+function renderSharedScreen(token: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/shared/${token}`]}>
+      <Routes>
+        <Route path="/shared/:token" element={<Screen />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 describe("CaseSummary", () => {
   beforeEach(() => {
     vi.mocked(api.GET).mockReset();
@@ -252,6 +262,100 @@ describe("CaseSummary", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-036] shows separate evidence-for and evidence-against lists from the scoring pipeline", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        triggered: true,
+        tier: "High",
+        criteria: [],
+        evidenceFor: [{ description: "Elevated CRP on this round", sourceId: "obs-900" }],
+        evidenceAgainst: [{ description: "No peripheral arthritis recorded", sourceId: "enc-901" }],
+        conflictingLabels: [],
+      }),
+    );
+    renderScreen();
+
+    expect(await screen.findByText("Elevated CRP on this round")).toBeInTheDocument();
+    expect(await screen.findByText("No peripheral arthritis recorded")).toBeInTheDocument();
+    const forFrame = (await screen.findByText("Evidence for the flag")).closest("div");
+    const againstFrame = (await screen.findByText("Evidence against")).closest("div");
+    expect(forFrame).not.toBe(againstFrame);
+  });
+
+  it("[AC-037] names the conflicting label with why it may not fully explain the findings", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        triggered: true,
+        tier: "Moderate",
+        criteria: [],
+        evidenceFor: [],
+        evidenceAgainst: [],
+        conflictingLabels: [
+          {
+            label: "Fibromyalgia",
+            explanation: "Fibromyalgia does not explain the sacroiliac oedema seen on imaging.",
+            sourceId: "doc-900",
+          },
+        ],
+      }),
+    );
+    renderScreen();
+
+    expect(await screen.findByText("Conflicting labels")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        (_, node) =>
+          node?.textContent ===
+          "Conflicting label on file: Fibromyalgia. Fibromyalgia does not explain the sacroiliac oedema seen on imaging.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-038] links an evidence item and a conflicting label to their specific source record", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        id: "obs-900",
+        patientId: "hero-01",
+        resourceType: "Observation",
+        source: "Record",
+        data: {},
+        createdAt: "2026-01-02T00:00:00Z",
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        triggered: true,
+        tier: "High",
+        criteria: [],
+        evidenceFor: [{ description: "Elevated CRP on this round", sourceId: "obs-900" }],
+        evidenceAgainst: [],
+        conflictingLabels: [
+          {
+            label: "Anxiety",
+            explanation: "Anxiety does not explain the imaging.",
+            sourceId: "doc-901",
+          },
+        ],
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Elevated CRP on this round"));
+    expect(await screen.findByText("Source record: obs-900")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/patients/{patient_id}/resources/{resource_id}", {
+      params: { path: { patient_id: "hero-01", resource_id: "obs-900" } },
+    });
+
+    await user.click((await screen.findAllByText("Anxiety"))[0]);
+    expect(await screen.findByText("Source record: doc-901")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/patients/{patient_id}/resources/{resource_id}", {
+      params: { path: { patient_id: "hero-01", resource_id: "doc-901" } },
+    });
+  });
+
   it("[AC-043] shows an error and keeps the tier unchanged when the outcome cannot be recorded", async () => {
     vi.mocked(api.GET).mockResolvedValue(
       apiOk({ tier: "High", reason: null, criteria: [], topEvidence: [], suggestedWorkup: [] }),
@@ -276,5 +380,68 @@ describe("CaseSummary", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Tier lowered to Low")).not.toBeInTheDocument();
+  });
+
+  it("[AC-030] creating a share link calls the share endpoint and shows the link and QR code", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        shareUrl: "https://diagnosai.app/shared/tok-123",
+        qrPayload: "data:image/png;base64,abc",
+      }),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Share"));
+    await user.click(await screen.findByText("Create a share link"));
+
+    expect(api.POST).toHaveBeenCalledWith("/patients/{patient_id}/share", {
+      params: { path: { patient_id: "hero-01" } },
+      body: { inviteToken: "hero-01" },
+    });
+    expect(await screen.findByText("https://diagnosai.app/shared/tok-123")).toBeInTheDocument();
+    expect(screen.getByAltText("QR code for this case")).toBeInTheDocument();
+  });
+
+  it("[AC-030] shows an error message when the share link cannot be created", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({} as never));
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError(
+        { detail: "The visit-prep sheet is not ready yet, so this case cannot be shared." },
+        409,
+      ),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Share"));
+    await user.click(await screen.findByText("Create a share link"));
+
+    expect(
+      await screen.findByText(
+        "The visit-prep sheet is not ready yet, so this case cannot be shared.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-031] resolving a shared token reaches the case summary for that persona", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        personaId: "hero-03",
+        tier: "Moderate",
+        reason: null,
+        criteria: [],
+        topEvidence: [],
+        suggestedWorkup: [],
+      }),
+    );
+    renderSharedScreen("tok-123");
+
+    expect(await screen.findByText("Dana Whitfield, hero-03")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/shared/{token}", {
+      params: { path: { token: "tok-123" } },
+    });
+    expect(screen.getByText("Moderate")).toBeInTheDocument();
   });
 });

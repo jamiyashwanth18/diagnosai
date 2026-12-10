@@ -50,27 +50,48 @@ class TimelineGapOut(ApiModel):
 
 class CriteriaResultOut(ApiModel):
     """One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and
-    whether it was met or missing (AC-035).
+    whether it was met or missing (AC-035). `source_id` links this flag to the
+    specific source record it came from, for 100% of flags (AC-038, NFR-012).
     """
 
     criterion: str
     met: bool
+    source_id: str | None = None
+
+
+class EvidenceItemOut(ApiModel):
+    """One evidence item for or against the axSpA flag (AC-036), linked to the
+    specific source record it came from (AC-038, NFR-012).
+    """
+
+    description: str
+    source_id: str | None = None
+
+
+class ConflictingLabelOut(ApiModel):
+    """A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that
+    may look like axSpA, named alongside why it may not fully explain the findings
+    (AC-037), and linked to the specific source record it came from (AC-038).
+    """
+
+    label: str
+    explanation: str
+    source_id: str | None = None
 
 
 class ScoreTriggerResponse(ApiModel):
     """The score_result produced by the rules-plus-model engine (AC-033, AC-034): a
     single tier, taken from High, Moderate, Low or Insufficient history, with the
-    criteria_result list that supports it (AC-035).
+    criteria_result list that supports it (AC-035), the evidence for and against the
+    flag (AC-036), and any conflicting labels found on the record (AC-037).
     """
 
     triggered: bool = True
     tier: str
     criteria: list[CriteriaResultOut] = []
-
-
-class EvidenceItemOut(ApiModel):
-    description: str
-    source_id: str | None = None
+    evidence_for: list[EvidenceItemOut] = []
+    evidence_against: list[EvidenceItemOut] = []
+    conflicting_labels: list[ConflictingLabelOut] = []
 
 
 class WorkupItemOut(ApiModel):
@@ -93,6 +114,9 @@ class WorklistRow(ApiModel):
     tier: str
     reason: str
     history_link: str
+    # How much history is reachable for this patient (AC-051), e.g. "9 years, 4 sources".
+    # Default kept until the worklist logic populates it per patient.
+    history_reachable: str = ""
 
 
 class WorklistResponse(ApiModel):
@@ -169,6 +193,29 @@ class PersonaOut(ApiModel):
 
 class InvitePersonasResponse(ApiModel):
     personas: list[PersonaOut]
+
+
+class ShareRequest(ApiModel):
+    """The invite token the patient's own session is scoped to (AC-030); the share
+    service refuses to create a link for a persona this token is not bound to.
+    """
+
+    invite_token: str
+
+
+class ShareResponse(ApiModel):
+    """The shareable link and QR payload issued for a persona's case (AC-030)."""
+
+    share_url: str
+    qr_payload: str
+
+
+class SharedCaseResponse(CaseSummaryResponse):
+    """What an authenticated clinician reaches by resolving a share token (AC-031):
+    the persona's case summary, with the persona it belongs to.
+    """
+
+    persona_id: str
 
 
 class UserCreate(ApiModel):

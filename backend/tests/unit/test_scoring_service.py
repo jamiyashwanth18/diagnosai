@@ -1,6 +1,25 @@
-"""Unit tests for the ASAS/SPARTAN rules-plus-model scoring engine (app/scoring.py)."""
+"""Unit tests for the ASAS/SPARTAN rules-plus-model scoring engine (app/scoring.py), and
+for the evidence-for/against and conflicting-label logic trigger_score builds on top of
+it (US-015, app/services.py).
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app import scoring
+from app.conditions.packs.axspa import PACK
+from app.database import Base
+from app.models import IntakeResponse, Patient, TimelineItem
+from app.services import get_criteria_results, store_fhir_resource, trigger_score
+
+
+def test_ac048_criteria_and_tiers_are_sourced_from_the_axspa_condition_pack() -> None:
+    assert scoring.CRITERIA == PACK.criteria
+    assert "Inflammatory back pain" in scoring.CRITERIA
 
 
 def test_ac033_tier_is_always_one_of_the_four_allowed_values() -> None:
@@ -132,3 +151,142 @@ def test_ac035_dont_know_answers_do_not_meet_their_criterion() -> None:
     assert criteria["Inflammatory back pain"] is False
     assert criteria["Positive NSAID response"] is False
     assert criteria["Family history of axSpA"] is False
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    with Session(engine, autoflush=False, expire_on_commit=False) as session:
+        yield session
+    engine.dispose()
+
+
+def _add_patient(db: Session, patient_id: str) -> Patient:
+    patient = Patient(id=patient_id, history_status="sufficient", created_at=datetime.now(UTC))
+    db.add(patient)
+    db.flush()
+    return patient
+
+
+def _add_red_flag(db: Session, patient_id: str, summary: str) -> None:
+    db.add(
+        TimelineItem(
+            id=f"item-{patient_id}-{db.query(TimelineItem).count()}",
+            patient_id=patient_id,
+            occurred_at=datetime.now(UTC),
+            source="clinical-record",
+            summary=summary,
+            is_red_flag=True,
+        )
+    )
+    db.flush()
+
+
+def _add_intake(db: Session, patient_id: str, **answers: str) -> None:
+    defaults = {
+        "stiffness": "No",
+        "night_pain": "No",
+        "nsaid_response": "Don't know",
+        "family_history": "Don't know",
+        "body_map": "No region selected",
+    }
+    defaults.update(answers)
+    db.add(
+        IntakeResponse(
+            id=f"intake-{patient_id}",
+            patient_id=patient_id,
+            created_at=datetime.now(UTC),
+            **defaults,
+        )
+    )
+    db.flush()
+
+
+def test_ac036_score_lists_evidence_for_and_evidence_against_separately(db: Session) -> None:
+    _add_patient(db, "PT-EV")
+    _add_red_flag(db, "PT-EV", "Imaging shows sacroiliitis.")
+    store_fhir_resource(
+        db,
+        "PT-EV",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Fibromyalgia"}},
+    )
+
+    score = trigger_score(db, "PT-EV")
+
+    assert len(score.evidence_for) >= 1
+    assert all(item.get("source_id") for item in score.evidence_for)
+    assert len(score.evidence_against) == 1
+    assert score.evidence_against[0]["source_id"] == score.conflicting_labels[0]["source_id"]
+
+
+def test_ac037_conflicting_label_is_named_with_an_explanation_and_a_source_link(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-CONFLICT")
+    resource = store_fhir_resource(
+        db,
+        "PT-CONFLICT",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Anxiety disorder"}},
+    )
+
+    score = trigger_score(db, "PT-CONFLICT")
+
+    assert len(score.conflicting_labels) == 1
+    label = score.conflicting_labels[0]
+    assert label["label"] == "Anxiety disorder"
+    assert label["explanation"]
+    assert label["source_id"] == resource.id
+
+
+def test_ac037_record_with_no_conflicting_label_has_no_conflicting_labels(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-NOCONFLICT")
+    store_fhir_resource(
+        db,
+        "PT-NOCONFLICT",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Ankylosing spondylitis"}},
+    )
+
+    score = trigger_score(db, "PT-NOCONFLICT")
+
+    assert score.conflicting_labels == []
+    assert score.evidence_against == []
+
+
+def test_ac038_every_met_criterion_links_to_its_source_record(db: Session) -> None:
+    _add_patient(db, "PT-SRC")
+    _add_red_flag(db, "PT-SRC", "Imaging shows sacroiliitis.")
+    _add_intake(
+        db,
+        "PT-SRC",
+        stiffness="Yes, worse after rest",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+
+    trigger_score(db, "PT-SRC")
+
+    criteria = get_criteria_results(db, "PT-SRC")
+    met = [row for row in criteria if row.met]
+    assert met  # the patient has evidence met for this test to be meaningful
+    assert all(row.source_id for row in met)
+
+
+def test_ac038_an_unmet_criterion_has_no_source_record(db: Session) -> None:
+    _add_patient(db, "PT-UNMET")
+    _add_intake(db, "PT-UNMET")
+
+    trigger_score(db, "PT-UNMET")
+
+    criteria = get_criteria_results(db, "PT-UNMET")
+    unmet = [row for row in criteria if not row.met]
+    assert unmet
+    assert all(row.source_id is None for row in unmet)

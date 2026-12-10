@@ -1,10 +1,16 @@
-"""ASAS/SPARTAN rules-plus-model risk tier engine (US-014).
+"""ASAS/SPARTAN rules-plus-model risk tier engine (US-014), driven by the axSpA
+condition pack (US-020, AC-048): the detection signals, criteria and the rule
+mapping each criterion to its signals all come from
+app/conditions/packs/axspa.json, loaded through app/conditions/loader.py. This
+module adds only the rules-plus-model combination and the static, pre-trained model
+artifact used for inference only (AC-034): `MODEL_ARTIFACT` is loaded once, at
+import time, as a read-only mapping of criterion name to weight, from the JSON file
+alongside this module. Nothing here fits, trains or updates that mapping; scoring a
+patient only ever reads it, so re-scoring unchanged data always reproduces the
+identical result.
 
-Combines fixed ASAS/SPARTAN criteria rules with a static, pre-trained model artifact
-used for inference only (AC-034): `MODEL_ARTIFACT` is loaded once, at import time, as a
-read-only mapping of criterion name to weight, from the JSON file alongside this
-module. Nothing here fits, trains or updates that mapping; scoring a patient only ever
-reads it, so re-scoring unchanged data always reproduces the identical result.
+A second condition is a new pack configuration (AC-049): nothing in this module
+names axSpA-specific signals or rules, so it needs no change to load one.
 
 Pure functions only: no database access. `app/services.py` gathers a patient's intake
 answers and clinical evidence and calls into this module to turn them into a tier and
@@ -14,31 +20,18 @@ set of ASAS/SPARTAN criteria results (AC-033, AC-035).
 import json
 from pathlib import Path
 
+from app.conditions.loader import evaluate_criteria as _evaluate_pack_criteria
+from app.conditions.packs.axspa import PACK
+
 _ARTIFACT_PATH = Path(__file__).parent / "model_artifact.json"
 
 # The ASAS/SPARTAN criteria this engine evaluates, in the fixed order they are always
 # reported (AC-035): every criterion not met for a patient is reported as missing,
-# never omitted.
-CRITERIA: tuple[str, ...] = (
-    "Inflammatory back pain",
-    "Positive NSAID response",
-    "Family history of axSpA",
-    "Elevated inflammatory markers (CRP)",
-    "Imaging or clinical evidence of sacroiliitis",
-    "Peripheral or extra-articular manifestation",
-)
+# never omitted. Sourced from the axSpA condition pack (AC-048).
+CRITERIA: tuple[str, ...] = PACK.criteria
 
 # The one tier produced per patient is always exactly one of these four (AC-033).
 TIERS: tuple[str, ...] = ("High", "Moderate", "Low", "Insufficient history")
-
-# Meeting no ASAS/SPARTAN criterion at all means there is not enough reachable history
-# to judge the patient (AC-033): the engine reports "Insufficient history" rather than
-# guessing a tier from no supporting evidence.
-_MIN_CRITERIA_MET_TO_SCORE = 1
-
-# The model's weighted score (0..1) at or above which the engine reports each tier.
-_HIGH_THRESHOLD = 0.66
-_MODERATE_THRESHOLD = 0.33
 
 
 def _load_model_artifact() -> dict[str, float]:
@@ -54,21 +47,6 @@ MODEL_ARTIFACT: dict[str, float] = _load_model_artifact()
 _TOTAL_WEIGHT = sum(MODEL_ARTIFACT.values()) or 1.0
 
 
-def _is_positive_answer(value: str | None) -> bool:
-    """An intake answer reads as positive when it starts with "Yes" (AC-035); "No" and
-    "Don't know" are both treated as not meeting the criterion they back.
-    """
-    return bool(value) and value.strip().lower().startswith("yes")
-
-
-def _has_body_map_region(value: str | None) -> bool:
-    """Whether the intake body map marks a region, rather than no region selected."""
-    if not value:
-        return False
-    normalized = value.strip().lower()
-    return normalized not in ("", "no region selected", "none")
-
-
 def evaluate_criteria(
     *,
     stiffness: str | None,
@@ -81,18 +59,21 @@ def evaluate_criteria(
 ) -> dict[str, bool]:
     """Which ASAS/SPARTAN criteria a patient meets, from their intake answers and the
     clinical evidence already found on their record (AC-035). Always returns every
-    entry of CRITERIA, met or missing.
+    entry of CRITERIA, met or missing. The signals each criterion reads, and how they
+    combine, are the axSpA condition pack's rules (AC-048), not this function's.
     """
-    return {
-        "Inflammatory back pain": (
-            _is_positive_answer(stiffness) or _is_positive_answer(night_pain)
-        ),
-        "Positive NSAID response": _is_positive_answer(nsaid_response),
-        "Family history of axSpA": _is_positive_answer(family_history),
-        "Elevated inflammatory markers (CRP)": has_elevated_crp,
-        "Imaging or clinical evidence of sacroiliitis": has_sacroiliitis_evidence,
-        "Peripheral or extra-articular manifestation": _has_body_map_region(body_map),
-    }
+    return _evaluate_pack_criteria(
+        PACK,
+        {
+            "stiffness": stiffness,
+            "night_pain": night_pain,
+            "nsaid_response": nsaid_response,
+            "family_history": family_history,
+            "body_map": body_map,
+            "has_sacroiliitis_evidence": has_sacroiliitis_evidence,
+            "has_elevated_crp": has_elevated_crp,
+        },
+    )
 
 
 def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
@@ -102,10 +83,12 @@ def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
 
     The static model artifact is used for inference only here: its fixed weights are
     summed for the criteria met, never updated, so scoring is deterministic and
-    re-scoring unchanged data always reproduces the identical tier (AC-034).
+    re-scoring unchanged data always reproduces the identical tier (AC-034). The
+    thresholds and minimum-criteria rule that turn that weighted score into a tier
+    come from the axSpA condition pack (AC-048).
     """
     met_count = sum(1 for met in criteria_met.values() if met)
-    if met_count < _MIN_CRITERIA_MET_TO_SCORE:
+    if met_count < PACK.min_criteria_met_to_score:
         return (
             "Insufficient history",
             "No ASAS/SPARTAN criterion is supported by the reachable history on file.",
@@ -114,9 +97,9 @@ def score_tier(criteria_met: dict[str, bool]) -> tuple[str, str]:
         sum(MODEL_ARTIFACT.get(name, 0.0) for name, met in criteria_met.items() if met)
         / _TOTAL_WEIGHT
     )
-    if model_score >= _HIGH_THRESHOLD:
+    if model_score >= PACK.high_threshold:
         tier = "High"
-    elif model_score >= _MODERATE_THRESHOLD:
+    elif model_score >= PACK.moderate_threshold:
         tier = "Moderate"
     else:
         tier = "Low"

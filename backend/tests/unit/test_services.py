@@ -264,6 +264,52 @@ def test_ac067_worklist_is_sorted_high_first_with_insufficient_history_kept_apar
     assert all(row["patient_id"] != "PT-INSUFFICIENT" for row in rows)
 
 
+def test_ac051_worklist_row_shows_a_reason_and_how_much_history_is_reachable(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-REACH")
+    for _ in range(3):
+        _add_timeline_item(db, "PT-REACH", is_red_flag=True)
+    trigger_score(db, "PT-REACH")
+
+    rows, _insufficient_rows, _total = get_worklist(db, page=1, page_size=10)
+
+    row = next(row for row in rows if row["patient_id"] == "PT-REACH")
+    assert row["reason"]
+    assert row["history_reachable"]
+
+
+def test_ac051_insufficient_history_row_still_reports_its_reachable_history(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-NO-HISTORY", history_status="insufficient")
+
+    _rows, insufficient_rows, _total = get_worklist(db, page=1, page_size=10)
+
+    row = next(row for row in insufficient_rows if row["patient_id"] == "PT-NO-HISTORY")
+    assert row["reason"]
+    assert row["history_reachable"] == "No history reachable"
+
+
+def test_ac053_worklist_paginates_with_a_fixed_page_size(db: Session) -> None:
+    for i in range(55):
+        patient_id = f"PT-PAGE-{i:03d}"
+        _add_patient(db, patient_id)
+        _add_timeline_item(db, patient_id, is_red_flag=True)
+        trigger_score(db, patient_id)
+
+    page_one, _insufficient_rows, total = get_worklist(db, page=1, page_size=20)
+    page_two, _insufficient_rows, _total = get_worklist(db, page=2, page_size=20)
+    page_three, _insufficient_rows, _total = get_worklist(db, page=3, page_size=20)
+
+    assert total == 55
+    assert len(page_one) == 20
+    assert len(page_two) == 20
+    assert len(page_three) == 15
+    all_ids = [row["patient_id"] for row in page_one + page_two + page_three]
+    assert len(all_ids) == len(set(all_ids)) == 55
+
+
 def test_ac015_list_patients_shows_persona_identifier_and_label_where_present(
     db: Session,
 ) -> None:

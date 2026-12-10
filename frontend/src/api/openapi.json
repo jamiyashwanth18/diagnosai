@@ -682,7 +682,7 @@
             }
           },
           {
-            "name": "page_size",
+            "name": "pageSize",
             "in": "query",
             "required": false,
             "schema": {
@@ -690,7 +690,7 @@
               "maximum": 100,
               "minimum": 1,
               "default": 10,
-              "title": "Page Size"
+              "title": "Pagesize"
             }
           }
         ],
@@ -862,6 +862,117 @@
         }
       }
     },
+    "/patients/{patient_id}/share": {
+      "post": {
+        "tags": [
+          "Share"
+        ],
+        "summary": "Create Share",
+        "operationId": "create_share_patients__patient_id__share_post",
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Patient Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "That invite token is not authorized to share this patient's case."
+          },
+          "404": {
+            "description": "No patient was found with that id."
+          },
+          "409": {
+            "description": "The visit-prep sheet is not ready yet."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/shared/{token}": {
+      "get": {
+        "tags": [
+          "Share"
+        ],
+        "summary": "Resolve Shared Case",
+        "operationId": "resolve_shared_case_shared__token__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedCaseResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No share link was found with that token."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -968,6 +1079,36 @@
         "type": "object",
         "title": "CaseSummaryResponse"
       },
+      "ConflictingLabelOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "explanation"
+        ],
+        "title": "ConflictingLabelOut",
+        "description": "A conflicting label on the patient's record (e.g. fibromyalgia, anxiety) that\nmay look like axSpA, named alongside why it may not fully explain the findings\n(AC-037), and linked to the specific source record it came from (AC-038)."
+      },
       "CriteriaResultOut": {
         "properties": {
           "criterion": {
@@ -977,6 +1118,17 @@
           "met": {
             "type": "boolean",
             "title": "Met"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceid"
           }
         },
         "type": "object",
@@ -985,7 +1137,7 @@
           "met"
         ],
         "title": "CriteriaResultOut",
-        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035)."
+        "description": "One ASAS/SPARTAN criterion the scoring engine evaluated for a patient, and\nwhether it was met or missing (AC-035). `source_id` links this flag to the\nspecific source record it came from, for 100% of flags (AC-038, NFR-012)."
       },
       "CurrentUser": {
         "properties": {
@@ -1090,7 +1242,8 @@
         "required": [
           "description"
         ],
-        "title": "EvidenceItemOut"
+        "title": "EvidenceItemOut",
+        "description": "One evidence item for or against the axSpA flag (AC-036), linked to the\nspecific source record it came from (AC-038, NFR-012)."
       },
       "FhirResourceOut": {
         "properties": {
@@ -1378,6 +1531,30 @@
             "type": "array",
             "title": "Criteria",
             "default": []
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
+          "conflictingLabels": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictingLabelOut"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
+            "default": []
           }
         },
         "type": "object",
@@ -1385,7 +1562,100 @@
           "tier"
         ],
         "title": "ScoreTriggerResponse",
-        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035)."
+        "description": "The score_result produced by the rules-plus-model engine (AC-033, AC-034): a\nsingle tier, taken from High, Moderate, Low or Insufficient history, with the\ncriteria_result list that supports it (AC-035), the evidence for and against the\nflag (AC-036), and any conflicting labels found on the record (AC-037)."
+      },
+      "ShareRequest": {
+        "properties": {
+          "inviteToken": {
+            "type": "string",
+            "title": "Invitetoken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inviteToken"
+        ],
+        "title": "ShareRequest",
+        "description": "The invite token the patient's own session is scoped to (AC-030); the share\nservice refuses to create a link for a persona this token is not bound to."
+      },
+      "ShareResponse": {
+        "properties": {
+          "shareUrl": {
+            "type": "string",
+            "title": "Shareurl"
+          },
+          "qrPayload": {
+            "type": "string",
+            "title": "Qrpayload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shareUrl",
+          "qrPayload"
+        ],
+        "title": "ShareResponse",
+        "description": "The shareable link and QR payload issued for a persona's case (AC-030)."
+      },
+      "SharedCaseResponse": {
+        "properties": {
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResultOut"
+            },
+            "type": "array",
+            "title": "Criteria",
+            "default": []
+          },
+          "topEvidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemOut"
+            },
+            "type": "array",
+            "title": "Topevidence",
+            "default": []
+          },
+          "suggestedWorkup": {
+            "items": {
+              "$ref": "#/components/schemas/WorkupItemOut"
+            },
+            "type": "array",
+            "title": "Suggestedworkup",
+            "default": []
+          },
+          "personaId": {
+            "type": "string",
+            "title": "Personaid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personaId"
+        ],
+        "title": "SharedCaseResponse",
+        "description": "What an authenticated clinician reaches by resolving a share token (AC-031):\nthe persona's case summary, with the persona it belongs to."
       },
       "StubResponse": {
         "properties": {
@@ -1675,6 +1945,11 @@
           "historyLink": {
             "type": "string",
             "title": "Historylink"
+          },
+          "historyReachable": {
+            "type": "string",
+            "title": "Historyreachable",
+            "default": ""
           }
         },
         "type": "object",
