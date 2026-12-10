@@ -61,6 +61,9 @@ class TimelineResponse(ApiModel):
 class PatientOut(ApiModel):
     id: str
     persona_id: str | None = None
+    # The supplied label ("positive"/"negative") for a labeled metrics cohort patient
+    # (AC-011); null for a patient ingested outside the cohort.
+    label: str | None = None
 
 
 class PatientsResponse(ApiModel):
@@ -71,7 +74,10 @@ class PatientsResponse(ApiModel):
 def list_patients_endpoint(db: Annotated[Session, Depends(get_db)]) -> PatientsResponse:
     patients = list_patients(db)
     return PatientsResponse(
-        patients=[PatientOut(id=patient.id, persona_id=patient.persona_id) for patient in patients]
+        patients=[
+            PatientOut(id=patient.id, persona_id=patient.persona_id, label=patient.label)
+            for patient in patients
+        ]
     )
 
 

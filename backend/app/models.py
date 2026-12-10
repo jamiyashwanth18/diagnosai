@@ -48,6 +48,9 @@ class Patient(Base):
     # The persona identifier an ingested bundle was uploaded under (AC-013); null for a
     # patient seeded outside the ingestion pipeline.
     persona_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # The supplied label ("positive"/"negative") for a labeled metrics cohort patient
+    # (AC-011), kept for later metrics; null for a patient ingested outside the cohort.
+    label: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class TimelineItem(Base):

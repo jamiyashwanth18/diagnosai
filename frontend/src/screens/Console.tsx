@@ -6,9 +6,11 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 import { DataTable, DataForm } from "@/blocks";
 
-const { Button, Label, Select, Badge, Table, THead, TBody, TR, TH, TD, Tabs, Stat, Empty } = UI;
+const { Button, Label, Select, Input, Badge, Table, THead, TBody, TR, TH, TD, Tabs, Stat, Empty } =
+  UI;
 
 const { Check, X, Bell, Clock, Trash, AlertCircle, CheckCircle } = Icons;
 
@@ -128,49 +130,6 @@ const COLUMNS = [
   { key: "set", label: "Set" },
   { key: "resources", label: "Resources" },
   { key: "loaded", label: "Loaded" },
-];
-
-const BUNDLES = [
-  "hero-08-ingrid-sorensen.fhir.json",
-  "hero-07-rosa-lindqvist.fhir.json (re-load)",
-  "cohort-batch-07.ndjson",
-];
-const CLAIMS = [
-  "None supplied",
-  "hero-08-claims-2018-2026.json",
-  "cohort-batch-07-claims.json",
-  "hero-08-claims-truncated.json",
-];
-
-const INGEST_FIELDS = [
-  { key: "bundle", label: "FHIR R4 bundle", type: "select", required: true, options: BUNDLES },
-  { key: "claims", label: "Claims file", type: "select", options: CLAIMS },
-  {
-    key: "persona_identifier",
-    label: "Persona identifier",
-    required: true,
-    placeholder: "For example hero-08",
-  },
-  {
-    key: "patient",
-    label: "Patient display name",
-    required: true,
-    placeholder: "For example Ingrid Sorensen",
-  },
-  {
-    key: "label",
-    label: "Label (metrics cohort only)",
-    placeholder: "Leave blank for a hero journey",
-  },
-  { key: "is_cohort_member", label: "Add to the metrics cohort", type: "switch" },
-];
-
-const STEPS = [
-  "Validate FHIR R4 and claims format",
-  "Store canonical resources with source origin",
-  "Extract signals from report and note text",
-  "Score with the axSpA condition pack",
-  "Build the clinician case summary",
 ];
 
 const REPLAY = {
@@ -320,35 +279,38 @@ export default function Screen() {
   const [confirming, setConfirming] = React.useState(false);
   const [notice, setNotice] = React.useState("");
   const [job, setJob] = React.useState(null);
-  const [kept, setKept] = React.useState({});
+  const [bundleFile, setBundleFile] = React.useState(null);
+  const [claimsFile, setClaimsFile] = React.useState(null);
+  const [personaId, setPersonaId] = React.useState("");
+  const [cohortFile, setCohortFile] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [ingestError, setIngestError] = React.useState("");
   const [packs, setPacks] = React.useState(PACKS);
   const [credential, setCredential] = React.useState(null);
   const [replayId, setReplayId] = React.useState("hero-01");
   const [metrics, setMetrics] = React.useState(METRICS_A);
   const [metricsState, setMetricsState] = React.useState("ready");
 
-  const status = job ? job.status : null;
+  const jobId = job ? job.id : null;
+  const jobStatus = job ? job.status : null;
 
+  // AC-010/AC-011: poll the ingest job until the pipeline reaches a terminal state, so
+  // progress (its current step) shows up without the clinician having to refresh.
   React.useEffect(() => {
-    if (status !== "running") return;
-    const id = setInterval(() => {
-      setJob((j) => {
-        if (!j || j.status !== "running") return j;
-        const ticks = j.ticks + 1;
-        const step = Math.floor(ticks / 3);
-        return step >= STEPS.length
-          ? { ...j, ticks, step: STEPS.length, status: "done" }
-          : { ...j, ticks, step };
-      });
-    }, 400);
-    return () => clearInterval(id);
-  }, [status]);
-
-  React.useEffect(() => {
-    if (status === "done" && job && job.persona) {
-      setPeople((p) => (p.some((x) => x.id === job.persona.id) ? p : [job.persona, ...p]));
-    }
-  }, [status]);
+    if (!jobId || jobStatus === "completed" || jobStatus === "failed") return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      const { data } = await api.GET("/ingest/{job_id}", { params: { path: { job_id: jobId } } });
+      if (cancelled || !data) return;
+      setJob({ id: jobId, status: data.status, step: data.step });
+    };
+    poll();
+    const id = setInterval(poll, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [jobId, jobStatus]);
 
   React.useEffect(() => {
     if (metricsState !== "computing") return;
@@ -388,31 +350,29 @@ export default function Screen() {
   const focus =
     "min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
-  const runIngest = (v) => {
-    setKept(v);
-    const bad = String(v.claims || "").includes("truncated");
-    if (bad) {
-      setJob({ status: "error", file: v.claims, ticks: 0, step: 0 });
-      return;
-    }
-    const cohort = v.is_cohort_member === true || v.is_cohort_member === "true";
-    setJob({
-      status: "running",
-      ticks: 0,
-      step: 0,
-      bundle: v.bundle,
-      persona: {
-        id: v.persona_identifier,
-        identifier: v.persona_identifier,
-        patient: v.patient,
-        label: v.label ? v.label : "No label supplied",
-        set: cohort ? "Metrics cohort" : "Hero journey",
-        loaded: "10 Dec 2026",
-        cohort,
-        byType: [1, 15, 7, 48, 11, 5, 9, 12],
-        origins: { record: 72, claim: 30, told: 6 },
+  const runIngest = async (e) => {
+    e.preventDefault();
+    if (submitting || !bundleFile || !claimsFile) return;
+    setSubmitting(true);
+    setIngestError("");
+    setJob(null);
+    const { data, error } = await api.POST("/ingest", {
+      body: {
+        bundle: bundleFile,
+        claims: claimsFile,
+        persona: cohortFile ? null : personaId,
       },
     });
+    setSubmitting(false);
+    if (error || !data) {
+      // AC-012/NFR-015: identify the problem and make clear nothing partial was kept.
+      setIngestError(
+        (error && error.detail) ||
+          "The uploaded file is not a valid FHIR R4 bundle or claims format. No partial record was stored.",
+      );
+      return;
+    }
+    setJob({ id: data.job_id, status: "running", step: null });
   };
 
   const removePerson = (p) => {
@@ -430,7 +390,6 @@ export default function Screen() {
   };
 
   const activePack = packs.find((p) => p.active);
-  const elapsed = job ? (job.ticks * 0.4).toFixed(1) : "0.0";
 
   return (
     <div
@@ -474,32 +433,78 @@ export default function Screen() {
             <p className="mt-2 mb-5 text-sm" style={{ color: brand.neutralColor }}>
               Files are supplied externally. The console reads them, it never generates data.
             </p>
-            {job && job.status === "error" && (
+            {ingestError && (
               <Frame className="dc-in mb-5 p-4">
                 <div className="flex gap-3">
                   <AlertCircle size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
                   <div className="text-sm leading-relaxed">
-                    <p className="font-semibold">Ingestion stopped. Nothing was written.</p>
+                    <p className="font-semibold">Ingestion rejected. Nothing was written.</p>
                     <p className="mt-1" style={{ color: brand.neutralColor }}>
-                      {job.file} ends mid-record at line 2,184: claim 61 carries no service date, so
-                      it is not valid claims format. No partial patient was left behind.
+                      {ingestError}
                     </p>
                     <p className="mt-1">
-                      Pick the full export or drop the claims file, then run it again. Your
-                      selections are kept below.
+                      No partial record was stored. Fix the file and run it again.
                     </p>
                   </div>
                 </div>
               </Frame>
             )}
             <Frame className="p-5">
-              <DataForm
-                fields={INGEST_FIELDS}
-                defaultValues={kept}
-                submitLabel="Ingest and score"
-                successMessage=""
-                onSubmit={runIngest}
-              />
+              <form className="space-y-5" onSubmit={runIngest}>
+                <div>
+                  <Label htmlFor="dc-bundle">FHIR R4 bundle *</Label>
+                  <input
+                    id="dc-bundle"
+                    data-testid="bundle-file-input"
+                    type="file"
+                    className="mt-2 block w-full text-sm"
+                    onChange={(e) => setBundleFile(e.target.files && e.target.files[0])}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="dc-claims">Claims file *</Label>
+                  <input
+                    id="dc-claims"
+                    data-testid="claims-file-input"
+                    type="file"
+                    className="mt-2 block w-full text-sm"
+                    onChange={(e) => setClaimsFile(e.target.files && e.target.files[0])}
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="dc-cohort"
+                    data-testid="cohort-file-switch"
+                    role="switch"
+                    type="checkbox"
+                    checked={cohortFile}
+                    onChange={(e) => setCohortFile(e.target.checked)}
+                  />
+                  <Label htmlFor="dc-cohort">This is a labeled metrics cohort file</Label>
+                </div>
+                {!cohortFile && (
+                  <div>
+                    <Label htmlFor="dc-persona">Persona identifier *</Label>
+                    <Input
+                      id="dc-persona"
+                      data-testid="persona-identifier-input"
+                      placeholder="For example hero-08"
+                      className="mt-2"
+                      value={personaId}
+                      onChange={(e) => setPersonaId(e.target.value)}
+                    />
+                  </div>
+                )}
+                <Button
+                  type="submit"
+                  data-testid="run-ingest-btn"
+                  className={focus}
+                  style={primaryBtn}
+                  disabled={submitting}
+                >
+                  {submitting ? "Ingesting..." : "Ingest"}
+                </Button>
+              </form>
             </Frame>
           </div>
 
@@ -508,75 +513,32 @@ export default function Screen() {
               Run monitor
             </Head>
             <p className="mt-2 mb-5 text-sm" style={{ color: brand.neutralColor }}>
-              Ingest to clinician summary, timed.
+              Ingest job status and current step, polled until the pipeline finishes.
             </p>
             <Frame className="p-5">
               {!job && (
                 <Empty
                   title="No ingest running"
-                  description="Choose a supplied bundle and run it. Every step and the time to a clinician case summary show up here."
+                  description="Choose a supplied bundle and claims file and run it. Its status and current step show up here."
                 />
               )}
-              {job && job.status === "error" && (
+              {job && (
                 <div className="text-sm">
-                  <p className="font-semibold">Run rejected at step 1</p>
-                  <p className="mt-2 leading-relaxed" style={{ color: brand.neutralColor }}>
-                    Validation failed, so storing, extraction and scoring never started.
+                  <p>
+                    Job <span style={{ fontVariantNumeric: "tabular-nums" }}>{job.id}</span>:{" "}
+                    <span data-testid="job-status">{job.status}</span>
                   </p>
-                </div>
-              )}
-              {job && job.status !== "error" && (
-                <div>
-                  <p
-                    className="text-4xl font-semibold"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {elapsed}s
-                  </p>
-                  <p
-                    className="mt-1 text-sm"
-                    style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
-                  >
-                    Target: under 60s for one persona
-                  </p>
-                  <div className="my-4">
-                    <Rule />
-                  </div>
-                  <ol className="space-y-3 text-sm">
-                    {STEPS.map((s, i) => {
-                      const done = i < job.step,
-                        now = i === job.step && job.status === "running";
-                      return (
-                        <li key={s} className="flex gap-3" aria-current={now ? "step" : undefined}>
-                          <span className="mt-0.5 shrink-0">
-                            {done ? (
-                              <Check size={16} aria-hidden="true" />
-                            ) : now ? (
-                              <Clock size={16} aria-hidden="true" />
-                            ) : (
-                              <span
-                                className="block h-1.5 w-1.5 rotate-45"
-                                style={{ backgroundColor: brand.neutralColor }}
-                                aria-hidden="true"
-                              />
-                            )}
-                          </span>
-                          <span
-                            style={{ color: done || now ? brand.primaryColor : brand.neutralColor }}
-                          >
-                            {s}
-                            {done ? " — done" : now ? " — running" : " — waiting"}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                  {job.status === "done" && (
+                  {job.step && (
+                    <p className="mt-1" style={{ color: brand.neutralColor }}>
+                      Current step: {job.step}
+                    </p>
+                  )}
+                  {job.status === "completed" && (
                     <div className="dc-in mt-5">
                       <Rule />
-                      <p className="mt-3 text-sm leading-relaxed">
-                        108 resources stored for {job.persona.patient}, tagged 72 Record, 30
-                        Insurance claim, 6 You told us.
+                      <p className="mt-3 leading-relaxed">
+                        Ingestion completed. The patient and their resources are stored and
+                        retrievable.
                       </p>
                       <div className="mt-4 flex flex-wrap gap-3">
                         <Button
@@ -591,13 +553,20 @@ export default function Screen() {
                           style={ghostBtn}
                           onClick={() => {
                             setJob(null);
-                            setKept({});
+                            setBundleFile(null);
+                            setClaimsFile(null);
+                            setPersonaId("");
                           }}
                         >
                           Run another file
                         </Button>
                       </div>
                     </div>
+                  )}
+                  {job.status === "failed" && (
+                    <p className="mt-3 leading-relaxed" style={{ color: brand.neutralColor }}>
+                      The run was rejected, so storing, extraction and scoring never started.
+                    </p>
                   )}
                 </div>
               )}

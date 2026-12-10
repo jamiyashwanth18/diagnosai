@@ -24,14 +24,23 @@ class IngestResponse(ApiModel):
 
 class IngestJobStatusResponse(ApiModel):
     status: str
+    # The pipeline's current step (e.g. "parsing", "storing", "completed"), for progress
+    # display while polling (AC-010); optional because not every job tracks one.
+    step: str | None = None
 
 
-@router.post("", status_code=202)
+@router.post(
+    "",
+    status_code=202,
+    responses={400: {"description": "Invalid FHIR R4 bundle or claims file format."}},
+)
 async def ingest(
     db: Annotated[Session, Depends(get_db)],
-    persona: Annotated[str, Form()],
     bundle: Annotated[UploadFile, File()],
     claims: Annotated[UploadFile, File()],
+    # Omitted for a labeled metrics cohort file, which carries several personas of its
+    # own (AC-011); required in practice for a single-persona bundle (AC-010).
+    persona: Annotated[str | None, Form()] = None,
 ) -> IngestResponse:
     bundle_text = (await bundle.read()).decode("utf-8", errors="replace")
     claims_text = (await claims.read()).decode("utf-8", errors="replace")
@@ -39,7 +48,10 @@ async def ingest(
     return IngestResponse(job_id=job.id)
 
 
-@router.get("/{job_id}")
+@router.get(
+    "/{job_id}",
+    responses={404: {"description": "No ingest job was found with that id."}},
+)
 def ingest_status(job_id: str, db: Annotated[Session, Depends(get_db)]) -> IngestJobStatusResponse:
     job = get_ingest_job(db, job_id)
-    return IngestJobStatusResponse(status=job.status)
+    return IngestJobStatusResponse(status=job.status, step=getattr(job, "step", None))

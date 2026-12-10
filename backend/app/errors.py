@@ -35,5 +35,12 @@ def invalid_ingest_format() -> HTTPException:
     )
 
 
+def invalid_claims_format() -> HTTPException:
+    return HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "The uploaded claims file is not a valid claims format.",
+    )
+
+
 def ingest_job_not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "No ingest job was found with that id.")
