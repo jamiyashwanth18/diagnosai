@@ -3,6 +3,17 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## b23746953f59 — 2026-12-10
+
+**Commit:** `b237469`
+
+**Delivered:**
+- US-019: All seven scripted journeys pass
+- US-023: Suggested workup with reasoning
+- US-024: Decision capture
+- US-026: Side-by-side odyssey replay
+- US-028: Cohort metrics view
+
 ## 288d5204d41c — 2026-12-10
 
 **Commit:** `288d520`
