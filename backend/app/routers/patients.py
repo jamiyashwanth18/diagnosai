@@ -8,7 +8,7 @@ only translate HTTP in and out of it (AC-067).
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Body, Depends
+from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
@@ -27,6 +27,7 @@ from app.schemas import (
     StubResponse,
     TimelineGapOut,
     WorkupItemOut,
+    WorkupOutcomeRequest,
 )
 from app.services import (
     compute_timeline_gaps,
@@ -199,17 +200,17 @@ def visit_prep(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Visi
 
 @router.post(
     "/{patient_id}/workup-outcome",
-    responses={404: {"description": "No patient was found with that id."}},
+    responses={
+        404: {"description": "No patient was found with that id."},
+        409: {"description": "This patient is not currently flagged."},
+    },
 )
 def submit_workup_outcome(
     patient_id: str,
+    body: WorkupOutcomeRequest,
     db: Annotated[Session, Depends(get_db)],
-    # The outcome body (HLA-B27, CRP, MRI) carries whatever clinical detail the
-    # clinician recorded; it is read here only to confirm the call, never stored or
-    # echoed back to the patient side (AC-027, NFR-009).
-    body: Annotated[dict, Body()],
 ) -> WorkupOutcomeResponse:
-    record_workup_outcome(db, patient_id, body)
+    record_workup_outcome(db, patient_id, body.model_dump())
     return WorkupOutcomeResponse()
 
 

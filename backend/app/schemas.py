@@ -149,6 +149,16 @@ class StubResponse(ApiModel):
     detail: str = "Scaffolded from the approved API spec; no behaviour yet."
 
 
+class WorkupOutcomeRequest(ApiModel):
+    """The negative workup outcome (HLA-B27, CRP, MRI) a clinician records for a
+    previously flagged patient (AC-043); all three results are required.
+    """
+
+    hla_b27: str
+    crp: str
+    mri: str
+
+
 class PersonaOut(ApiModel):
     """A synthetic persona an invite link offers, with the patient it leads to."""
 

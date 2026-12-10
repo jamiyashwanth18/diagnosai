@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.database import Base
-from app.models import Patient
+from app.models import Patient, TimelineItem
 from app.services import (
     get_visit_prep,
     record_intake_submission,
@@ -99,8 +99,32 @@ def test_ac029_post_workup_update_is_non_alarming_and_free_of_risk_or_disease(
     db: Session,
 ) -> None:
     _add_patient(db, "P-3104")
-    _submit_intake(db, "P-3104")
-    trigger_score(db, "P-3104")
+    # A workup outcome can only be recorded for a currently flagged (High-tier)
+    # patient (AC-043), so give this patient enough positive answers and red-flag
+    # evidence to reach High before recording the outcome.
+    record_intake_submission(
+        db,
+        "P-3104",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes, wakes me at night",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+        body_map="Lower back and hips marked",
+    )
+    for index in range(3):
+        db.add(
+            TimelineItem(
+                id=f"item-P-3104-{index}",
+                patient_id="P-3104",
+                occurred_at=datetime.now(UTC),
+                source="clinical-record",
+                summary="A clinical finding.",
+                is_red_flag=True,
+            )
+        )
+    db.flush()
+    score = trigger_score(db, "P-3104")
+    assert score.tier == "High"
 
     record_workup_outcome(
         db, "P-3104", {"hla_b27": "negative", "crp": "negative", "mri": "negative"}

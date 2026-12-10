@@ -666,6 +666,19 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * WorkupOutcomeRequest
+         * @description The negative workup outcome (HLA-B27, CRP, MRI) a clinician records for a
+         *     previously flagged patient (AC-043); all three results are required.
+         */
+        WorkupOutcomeRequest: {
+            /** Hlab27 */
+            hlaB27: string;
+            /** Crp */
+            crp: string;
+            /** Mri */
+            mri: string;
+        };
         /** WorkupOutcomeResponse */
         WorkupOutcomeResponse: {
             /**
@@ -974,7 +987,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["WorkupOutcomeRequest"];
             };
         };
         responses: {
@@ -989,6 +1002,13 @@ export interface operations {
             };
             /** @description No patient was found with that id. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This patient is not currently flagged. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

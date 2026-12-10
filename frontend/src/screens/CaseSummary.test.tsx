@@ -211,4 +211,70 @@ describe("CaseSummary", () => {
       ),
     ).toBe(true);
   });
+
+  it("[AC-043] recording a negative workup outcome calls the endpoint and lowers the tier", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({ tier: "High", reason: null, criteria: [], topEvidence: [], suggestedWorkup: [] }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(apiOk({ tierLowered: true }));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.click(await screen.findByText("Record workup outcome"));
+    await user.click(await screen.findByText("Review and record"));
+    await user.click(await screen.findByText("Record outcome"));
+
+    expect(api.POST).toHaveBeenCalledWith("/patients/{patient_id}/workup-outcome", {
+      params: { path: { patient_id: "hero-01" } },
+      body: { hlaB27: "Negative", crp: "Negative, within range", mri: "Negative" },
+    });
+    expect(await screen.findByText("Tier lowered to Low")).toBeInTheDocument();
+  });
+
+  it("[AC-044] shows the non-alarming ruled-out visit-prep message once the outcome is captured", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({ tier: "High", reason: null, criteria: [], topEvidence: [], suggestedWorkup: [] }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(apiOk({ tierLowered: true }));
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.click(await screen.findByText("Record workup outcome"));
+    await user.click(await screen.findByText("Review and record"));
+    await user.click(await screen.findByText("Record outcome"));
+
+    expect(
+      await screen.findByText(
+        "The patient's visit-prep update now reads: your tests for inflammation and the HLA-B27 marker came back clear, and the scan of your lower back joints showed no inflammation. Nothing in this round points to a long-term inflammatory cause.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-043] shows an error and keeps the tier unchanged when the outcome cannot be recorded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({ tier: "High", reason: null, criteria: [], topEvidence: [], suggestedWorkup: [] }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError(
+        { detail: "This patient is not currently flagged, so no workup outcome can be recorded." },
+        409,
+      ),
+    );
+    renderScreen();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Decision and outcome"));
+    await user.click(await screen.findByText("Record workup outcome"));
+    await user.click(await screen.findByText("Review and record"));
+    await user.click(await screen.findByText("Record outcome"));
+
+    expect(
+      await screen.findByText(
+        "This patient is not currently flagged, so no workup outcome can be recorded.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Tier lowered to Low")).not.toBeInTheDocument();
+  });
 });

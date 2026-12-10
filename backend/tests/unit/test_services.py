@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import scoring
 from app.database import Base
-from app.errors import patient_not_found
+from app.errors import patient_not_flagged, patient_not_found
 from app.models import (
     CriteriaResult,
     Decision,
@@ -25,6 +25,7 @@ from app.models import (
     Patient,
     Score,
     TimelineItem,
+    WorkupOutcome,
 )
 from app.services import (
     delete_patient,
@@ -33,11 +34,13 @@ from app.services import (
     get_decision,
     get_fhir_resource,
     get_timeline,
+    get_visit_prep,
     get_worklist,
     list_patients,
     record_decision,
     record_intake_answer,
     record_intake_submission,
+    record_workup_outcome,
     store_fhir_resource,
     trigger_score,
 )
@@ -308,3 +311,75 @@ def test_ac017_deleting_an_unknown_patient_is_rejected(db: Session) -> None:
         delete_patient(db, "does-not-exist")
 
     assert excinfo.value.status_code == patient_not_found().status_code
+
+
+_NEGATIVE_WORKUP = {"hla_b27": "negative", "crp": "negative", "mri": "negative"}
+
+
+def test_ac043_negative_outcome_lowers_the_tier_and_records_it(db: Session) -> None:
+    _add_patient(db, "PT-FLAGGED")
+    for _ in range(3):
+        _add_timeline_item(db, "PT-FLAGGED", is_red_flag=True)
+    _add_intake(
+        db,
+        "PT-FLAGGED",
+        stiffness="Yes, worse after rest",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+    assert trigger_score(db, "PT-FLAGGED").tier == "High"
+
+    score = record_workup_outcome(db, "PT-FLAGGED", _NEGATIVE_WORKUP)
+
+    assert score.tier == "Moderate"
+    assert score.lowered_by_workup is True
+    stored = db.query(WorkupOutcome).filter(WorkupOutcome.patient_id == "PT-FLAGGED").one()
+    assert stored.hla_b27 == "negative"
+    assert stored.crp == "negative"
+    assert stored.mri == "negative"
+
+
+def test_ac043_recording_an_outcome_for_an_unflagged_patient_is_rejected(db: Session) -> None:
+    _add_patient(db, "PT-LOW")
+    _add_intake(db, "PT-LOW")
+    assert trigger_score(db, "PT-LOW").tier != "High"
+
+    with pytest.raises(HTTPException) as excinfo:
+        record_workup_outcome(db, "PT-LOW", _NEGATIVE_WORKUP)
+
+    assert excinfo.value.status_code == patient_not_flagged().status_code
+    assert db.query(WorkupOutcome).filter(WorkupOutcome.patient_id == "PT-LOW").count() == 0
+    assert db.get(Score, "PT-LOW").tier != "Moderate"
+
+
+def test_ac043_recording_an_outcome_for_an_unknown_patient_is_rejected(db: Session) -> None:
+    with pytest.raises(HTTPException) as excinfo:
+        record_workup_outcome(db, "does-not-exist", _NEGATIVE_WORKUP)
+
+    assert excinfo.value.status_code == patient_not_found().status_code
+    assert db.query(WorkupOutcome).count() == 0
+
+
+def test_ac044_visit_prep_carries_the_ruled_out_message_after_the_outcome_is_captured(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-RULED-OUT")
+    for _ in range(3):
+        _add_timeline_item(db, "PT-RULED-OUT", is_red_flag=True)
+    _add_intake(
+        db,
+        "PT-RULED-OUT",
+        stiffness="Yes, worse after rest",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+    trigger_score(db, "PT-RULED-OUT")
+
+    before = get_visit_prep(db, "PT-RULED-OUT")
+    assert before["post_workup_update"] is None
+
+    record_workup_outcome(db, "PT-RULED-OUT", _NEGATIVE_WORKUP)
+
+    after = get_visit_prep(db, "PT-RULED-OUT")
+    assert after["post_workup_update"] is not None
+    assert "tier" not in after["post_workup_update"].lower()

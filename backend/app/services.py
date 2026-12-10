@@ -23,6 +23,7 @@ from app.errors import (
     invalid_ingest_format,
     invalid_invite_link,
     llm_credential_missing,
+    patient_not_flagged,
     patient_not_found,
     reason_required,
     unsupported_resource_type,
@@ -39,6 +40,7 @@ from app.models import (
     Persona,
     Score,
     TimelineItem,
+    WorkupOutcome,
 )
 
 SERVICES = {
@@ -313,10 +315,20 @@ _LOWERED_TIER = {
 }
 
 
+# The tier a patient must currently carry for a workup outcome to be recordable at all
+# (AC-043): recording one for a patient who is not currently flagged is rejected rather
+# than silently accepted (TC-113).
+_FLAGGED_TIER = "High"
+
+
 def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
     """Record a negative workup outcome (HLA-B27, CRP, MRI) for a previously flagged
     patient: lowers the tier internally by one step and marks the patient's visit-prep
     sheet to carry a non-alarming post-workup update (US-018, AC-043; US-013, AC-032).
+
+    Rejected with patient_not_flagged() when the patient's current tier is not High
+    (never scored, or already Moderate/Low/Insufficient history), so the tier is left
+    unchanged and no outcome record is created (TC-113).
 
     Never exposes the outcome's own clinical detail, the tier, or a disease name to the
     patient side (AC-027, NFR-009): only the `lowered_by_workup` flag is set here, and
@@ -324,8 +336,18 @@ def record_workup_outcome(db: Session, patient_id: str, outcome: dict) -> Score:
     """
     patient = get_patient_or_404(db, patient_id)
     score = db.get(Score, patient.id)
-    if score is None:
-        score = trigger_score(db, patient.id)
+    if score is None or score.tier != _FLAGGED_TIER:
+        raise patient_not_flagged()
+    db.add(
+        WorkupOutcome(
+            id=str(uuid4()),
+            patient_id=patient.id,
+            hla_b27=outcome["hla_b27"],
+            crp=outcome["crp"],
+            mri=outcome["mri"],
+            created_at=datetime.now(UTC),
+        )
+    )
     score.tier = _LOWERED_TIER.get(score.tier, score.tier)
     score.lowered_by_workup = True
     score.created_at = datetime.now(UTC)
@@ -356,8 +378,9 @@ _VISIT_PREP_QUESTIONS = (
 # a patient's tier internally (AC-032): plain language only, never the outcome's own
 # clinical detail, a risk score, a tier or a disease name (AC-027, NFR-009).
 _POST_WORKUP_UPDATE_MESSAGE = (
-    "Good news: your recent test results came back reassuring, and nothing "
-    "concerning was found. There is nothing further you need to do right now."
+    "Good news: the findings we were watching have been ruled out. Your recent test "
+    "results came back reassuring, and nothing concerning was found. There is nothing "
+    "further you need to do right now."
 )
 
 

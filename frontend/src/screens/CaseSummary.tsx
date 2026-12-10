@@ -446,6 +446,8 @@ export default function Screen() {
   const [outcomes, setOutcomes] = React.useState({});
   const [outcomeOpen, setOutcomeOpen] = React.useState(false);
   const [pending, setPending] = React.useState(null);
+  const [outcomeSubmitting, setOutcomeSubmitting] = React.useState(false);
+  const [outcomeError, setOutcomeError] = React.useState("");
   const [scoring, setScoring] = React.useState("idle");
   const [fresh, setFresh] = React.useState(false);
   const [resourceDetail, setResourceDetail] = React.useState(null);
@@ -454,11 +456,9 @@ export default function Screen() {
 
   const c = CASES[idx];
   const outcome = outcomes[c.id];
-  const ruledOut =
-    outcome &&
-    outcome.hla_b27 === "Negative" &&
-    outcome.crp.indexOf("Negative") === 0 &&
-    outcome.mri === "Negative";
+  // AC-043: whether the tier was actually lowered comes from the workup-outcome
+  // endpoint's own answer, not a client-side guess at the backend's rule.
+  const ruledOut = Boolean(outcome && outcome.tierLowered);
   const scoredTier = summary.status === "ready" ? summary.data.tier : null;
   const tier = ruledOut ? "Low" : scoredTier || c.tier;
   const decision = decisions[c.id];
@@ -523,6 +523,7 @@ export default function Screen() {
     setEditing(false);
     setOutcomeOpen(false);
     setPending(null);
+    setOutcomeError("");
     setScoring("idle");
     setFresh(false);
   };
@@ -1114,13 +1115,47 @@ export default function Screen() {
                         " to Low and regenerates the patient's update."
                       : "This is kept on the case and the tier stays at " + c.tier + "."}
                   </p>
+                  {outcomeError ? (
+                    <p className="mt-3 text-[14px] leading-6" style={{ color: MUTED }} role="alert">
+                      {outcomeError}
+                    </p>
+                  ) : null}
                   <div className="mt-4 flex gap-3">
-                    <Button variant="secondary" onClick={() => setPending(null)}>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setPending(null);
+                        setOutcomeError("");
+                      }}
+                    >
                       Cancel
                     </Button>
                     <Button
-                      onClick={() => {
-                        setOutcomes({ ...outcomes, [c.id]: { ...pending, when: "Just now" } });
+                      disabled={outcomeSubmitting}
+                      onClick={async () => {
+                        setOutcomeSubmitting(true);
+                        setOutcomeError("");
+                        // AC-043: the outcome is captured, and the tier lowered, through the
+                        // workup-outcome endpoint, not a client-side guess at its rule.
+                        const { data, error } = await api.POST(
+                          "/patients/{patient_id}/workup-outcome",
+                          {
+                            params: { path: { patient_id: c.id } },
+                            body: { hlaB27: pending.hla_b27, crp: pending.crp, mri: pending.mri },
+                          },
+                        );
+                        setOutcomeSubmitting(false);
+                        if (error || !data) {
+                          setOutcomeError(
+                            (error && error.detail) ||
+                              "Could not record the workup outcome. Try again.",
+                          );
+                          return;
+                        }
+                        setOutcomes({
+                          ...outcomes,
+                          [c.id]: { ...pending, when: "Just now", tierLowered: data.tierLowered },
+                        });
                         setPending(null);
                         setOutcomeOpen(false);
                       }}
