@@ -368,3 +368,103 @@ def test_ac040_fibromyalgia_look_alike_scores_no_higher_than_moderate_with_count
     assert score.tier != "High"
     assert score.evidence_against
     assert score.conflicting_labels[0]["label"] == "Fibromyalgia"
+
+
+def test_ac045_strong_signal_persona_scores_high_tier(db: Session) -> None:
+    """hero-01-like strong-signal persona: every criterion richly supported."""
+    _add_patient(db, "PT-HERO01")
+    _add_red_flag(db, "PT-HERO01", "Imaging shows sacroiliitis.")
+    _add_intake(
+        db,
+        "PT-HERO01",
+        stiffness="Yes, worse after rest",
+        night_pain="Yes, wakes me at night",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+        body_map="Lower back and hips marked",
+    )
+    store_fhir_resource(
+        db,
+        "PT-HERO01",
+        "Observation",
+        "record",
+        {
+            "resourceType": "Observation",
+            "code": {"text": "CRP"},
+            "valueQuantity": {"value": 18, "unit": "mg/L"},
+        },
+    )
+
+    score = trigger_score(db, "PT-HERO01")
+
+    assert score.tier == "High"
+
+
+def test_ac046_weak_signal_persona_scores_moderate_or_high_with_misleading_labels_named(
+    db: Session,
+) -> None:
+    """hero-02-like weak/atypical persona: sparse but present evidence, alongside
+    misleading fibromyalgia and anxiety labels that must still be named (AC-046).
+    """
+    _add_patient(db, "PT-HERO02")
+    _add_intake(
+        db,
+        "PT-HERO02",
+        stiffness="Yes, worse after rest",
+        nsaid_response="Yes, improves with NSAIDs",
+        family_history="Yes, father diagnosed",
+    )
+    store_fhir_resource(
+        db,
+        "PT-HERO02",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Fibromyalgia"}},
+    )
+    store_fhir_resource(
+        db,
+        "PT-HERO02",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Anxiety disorder"}},
+    )
+
+    score = trigger_score(db, "PT-HERO02")
+
+    assert score.tier in ("Moderate", "High")
+    named_labels = {item["label"] for item in score.conflicting_labels}
+    assert named_labels == {"Fibromyalgia", "Anxiety disorder"}
+
+
+def test_ac047_uveitis_finding_is_cited_as_top_evidence_linked_to_its_source(
+    db: Session,
+) -> None:
+    """hero-04-like side-door persona: a uveitis finding on the record outranks a
+    red-flag summary and is cited first in top_evidence, linked to its own source
+    record (AC-038, AC-047).
+    """
+    _add_patient(db, "PT-HERO04")
+    _add_red_flag(db, "PT-HERO04", "Imaging shows sacroiliitis.")
+    uveitis_resource = store_fhir_resource(
+        db,
+        "PT-HERO04",
+        "Condition",
+        "record",
+        {"resourceType": "Condition", "code": {"text": "Acute anterior uveitis"}},
+    )
+    _add_intake(
+        db,
+        "PT-HERO04",
+        stiffness="Yes, morning stiffness lasting more than 30 minutes",
+        night_pain="Yes, wakes me up after 2am",
+        nsaid_response="Yes, pain improves significantly with ibuprofen",
+        family_history="Yes, my father has ankylosing spondylitis",
+        body_map="Lower back and sacroiliac area selected",
+    )
+
+    score = trigger_score(db, "PT-HERO04")
+
+    assert score.tier not in ("Insufficient history", "Low")
+    assert score.top_evidence
+    assert "uveitis" in score.top_evidence[0]["description"].lower()
+    assert score.top_evidence[0]["source_id"] == uveitis_resource.id

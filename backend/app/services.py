@@ -569,7 +569,9 @@ def trigger_score(db: Session, patient_id: str, *, extract_signals_enabled: bool
             criteria_met, has_named_alternative=bool(conflicting_labels)
         )
 
-    top_evidence = [{"description": item.summary, "source_id": item.id} for item in red_flags]
+    priority_evidence = _priority_evidence(resources)
+    top_evidence = list(priority_evidence)
+    top_evidence.extend({"description": item.summary, "source_id": item.id} for item in red_flags)
     top_evidence.extend(resource_evidence)
     top_evidence.extend(
         {"description": signal.description, "source_id": signal.fhir_resource_id}
@@ -873,6 +875,53 @@ def _elevated_lab_evidence(resources: list[FhirResource]) -> list[dict]:
         date_text = f"{date.day} {date.strftime('%b %Y')}"
         description = f"Elevated {label} ({value_text} {unit}) on {date_text}".strip()
         evidence.append({"description": description, "source_id": resource.id})
+    return evidence
+
+
+# A named, recognized finding on the patient's record that is more specific than any
+# lab value or red-flag summary alone (US-019, AC-047): keyword (matched
+# case-insensitively, anywhere in the resource's own coded label or free text) to the
+# fixed, one-line description cited for it. Ranked ahead of every other evidence item
+# in top_evidence, so a side-door presentation (reached through a seemingly unrelated
+# finding rather than the classic back-pain path) still surfaces its strongest,
+# most specific evidence first.
+_PRIORITY_EVIDENCE_KEYWORDS: dict[str, str] = {
+    "uveitis": (
+        "Uveitis is recorded: a recognized extra-articular manifestation of axSpA, "
+        "and the strongest, most specific evidence on this patient's record."
+    ),
+}
+
+
+def _resource_label_text(resource: FhirResource) -> str:
+    """All of a resource's own free text worth searching for a named finding (AC-047):
+    its coded label (e.g. a Condition or Observation's code.text), alongside any
+    report/note text it carries.
+    """
+    data = resource.data if isinstance(resource.data, dict) else {}
+    code = data.get("code")
+    label = code.get("text") if isinstance(code, dict) else None
+    parts = [label] if isinstance(label, str) else []
+    report_text = _resource_report_text(resource)
+    if report_text:
+        parts.append(report_text)
+    return "\n".join(parts)
+
+
+def _priority_evidence(resources: list[FhirResource]) -> list[dict]:
+    """The patient's strongest, most specific evidence (AC-047): a finding naming one
+    of _PRIORITY_EVIDENCE_KEYWORDS anywhere on the record, linked to the exact source
+    record it came from (AC-038). Ranked first in top_evidence ahead of every other
+    evidence item, since a named, recognized manifestation like uveitis is more
+    specific than a lab value or a red-flag summary alone.
+    """
+    evidence: list[dict] = []
+    for resource in resources:
+        text = _resource_label_text(resource).lower()
+        for keyword, description in _PRIORITY_EVIDENCE_KEYWORDS.items():
+            if keyword in text:
+                evidence.append({"description": description, "source_id": resource.id})
+                break
     return evidence
 
 
