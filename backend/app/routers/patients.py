@@ -20,8 +20,8 @@ from app.schemas import (
     DecisionResponse,
     EvidenceItemOut,
     FhirResourceOut,
-    IntakeAnswerRequest,
-    IntakeAnswerResponse,
+    IntakeSubmitRequest,
+    IntakeSubmitResponse,
     ScoreTriggerResponse,
     StubResponse,
     WorkupItemOut,
@@ -34,7 +34,7 @@ from app.services import (
     get_timeline,
     list_patients,
     record_decision,
-    record_intake_answer,
+    record_intake_submission,
     source_label,
     trigger_score,
 )
@@ -100,12 +100,23 @@ def case_summary(patient_id: str, db: Annotated[Session, Depends(get_db)]) -> Ca
     )
 
 
-@router.post("/{patient_id}/intake")
+@router.post(
+    "/{patient_id}/intake",
+    responses={404: {"description": "No patient was found with that id."}},
+)
 def submit_intake_answer(
-    patient_id: str, body: IntakeAnswerRequest, db: Annotated[Session, Depends(get_db)]
-) -> IntakeAnswerResponse:
-    record_intake_answer(db, patient_id, body.question, body.answer)
-    return IntakeAnswerResponse()
+    patient_id: str, body: IntakeSubmitRequest, db: Annotated[Session, Depends(get_db)]
+) -> IntakeSubmitResponse:
+    record_intake_submission(
+        db,
+        patient_id,
+        stiffness=body.stiffness,
+        night_pain=body.night_pain,
+        nsaid_response=body.nsaid_response,
+        family_history=body.family_history,
+        body_map=body.body_map,
+    )
+    return IntakeSubmitResponse()
 
 
 @router.get("/{patient_id}/timeline", response_model_exclude_none=True)

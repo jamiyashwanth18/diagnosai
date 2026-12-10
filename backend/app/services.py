@@ -31,6 +31,7 @@ from app.models import (
     ExtractedSignal,
     FhirResource,
     IngestJob,
+    IntakeResponse,
     InviteLink,
     Patient,
     Persona,
@@ -297,6 +298,53 @@ def record_intake_answer(
     db.flush()
     db.commit()
     return item
+
+
+def record_intake_submission(
+    db: Session,
+    patient_id: str,
+    *,
+    stiffness: str,
+    night_pain: str,
+    nsaid_response: str,
+    family_history: str,
+    body_map: str,
+) -> FhirResource:
+    """Store a completed one-question-per-screen symptom intake (US-009, AC-026).
+
+    All five required topics are persisted on the dedicated IntakeResponse row, and
+    mirrored into a FhirResource tagged patient-reported so it reads back tagged "You
+    told us" (AC-014) and appears on the timeline alongside the rest of the patient's
+    record. Only the five answers are stored: any other field a client sent (such as a
+    "why we ask" explanation) never reaches this function, because IntakeSubmitRequest
+    (app/schemas.py) only carries these five.
+    """
+    patient = get_patient_or_404(db, patient_id)
+    response = IntakeResponse(
+        id=str(uuid4()),
+        patient_id=patient.id,
+        stiffness=stiffness,
+        night_pain=night_pain,
+        nsaid_response=nsaid_response,
+        family_history=family_history,
+        body_map=body_map,
+        created_at=datetime.now(UTC),
+    )
+    db.add(response)
+    db.flush()
+    return store_fhir_resource(
+        db,
+        patient.id,
+        "Observation",
+        SOURCE_PATIENT_REPORTED,
+        {
+            "stiffness": stiffness,
+            "nightPain": night_pain,
+            "nsaidResponse": nsaid_response,
+            "familyHistory": family_history,
+            "bodyMap": body_map,
+        },
+    )
 
 
 def _fhir_resource_summary(resource: FhirResource) -> str:

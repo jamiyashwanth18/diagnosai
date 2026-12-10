@@ -16,16 +16,18 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.errors import patient_not_found
-from app.models import Decision, FhirResource, Patient, Score, TimelineItem
+from app.models import Decision, FhirResource, IntakeResponse, Patient, Score, TimelineItem
 from app.services import (
     _tier_for,
     delete_patient,
     get_decision,
     get_fhir_resource,
+    get_timeline,
     get_worklist,
     list_patients,
     record_decision,
     record_intake_answer,
+    record_intake_submission,
     store_fhir_resource,
     trigger_score,
 )
@@ -105,6 +107,55 @@ def test_ac067_intake_answer_is_marked_patient_reported(db: Session) -> None:
 
     assert item.source == "patient-reported"
     assert item.question == "Any morning stiffness?"
+
+
+def test_ac026_intake_submission_is_tagged_you_told_us_and_added_to_timeline(
+    db: Session,
+) -> None:
+    _add_patient(db, "PT-9")
+
+    resource = record_intake_submission(
+        db,
+        "PT-9",
+        stiffness="Yes, worse after rest",
+        night_pain="Wakes me at night",
+        nsaid_response="Improves with NSAIDs",
+        family_history="Father diagnosed with ankylosing spondylitis",
+        body_map="Lower back and hips marked",
+    )
+
+    assert db.query(IntakeResponse).filter(IntakeResponse.patient_id == "PT-9").count() == 1
+    stored = get_fhir_resource(db, "PT-9", resource.id)
+    assert stored.source == "patient_reported"
+    assert stored.data == {
+        "stiffness": "Yes, worse after rest",
+        "nightPain": "Wakes me at night",
+        "nsaidResponse": "Improves with NSAIDs",
+        "familyHistory": "Father diagnosed with ankylosing spondylitis",
+        "bodyMap": "Lower back and hips marked",
+    }
+
+    entries = get_timeline(db, "PT-9")
+    assert any(
+        entry["source"] == "You told us" and entry["resource_id"] == resource.id
+        for entry in entries
+    )
+
+
+def test_ac026_intake_submission_for_an_unknown_patient_is_rejected(db: Session) -> None:
+    with pytest.raises(HTTPException) as excinfo:
+        record_intake_submission(
+            db,
+            "does-not-exist",
+            stiffness="Yes, worse after rest",
+            night_pain="Wakes me at night",
+            nsaid_response="Improves with NSAIDs",
+            family_history="Father diagnosed with ankylosing spondylitis",
+            body_map="Lower back and hips marked",
+        )
+
+    assert excinfo.value.status_code == patient_not_found().status_code
+    assert db.query(IntakeResponse).count() == 0
 
 
 def test_ac067_decision_without_a_reason_is_rejected(db: Session) -> None:

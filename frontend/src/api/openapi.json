@@ -248,7 +248,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IntakeAnswerRequest"
+                "$ref": "#/components/schemas/IntakeSubmitRequest"
               }
             }
           }
@@ -259,10 +259,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntakeAnswerResponse"
+                  "$ref": "#/components/schemas/IntakeSubmitResponse"
                 }
               }
             }
+          },
+          "404": {
+            "description": "No patient was found with that id."
           },
           "422": {
             "description": "Validation Error",
@@ -1023,25 +1026,41 @@
         ],
         "title": "IngestResponse"
       },
-      "IntakeAnswerRequest": {
+      "IntakeSubmitRequest": {
         "properties": {
-          "question": {
+          "stiffness": {
             "type": "string",
-            "title": "Question"
+            "title": "Stiffness"
           },
-          "answer": {
+          "nightPain": {
             "type": "string",
-            "title": "Answer"
+            "title": "Nightpain"
+          },
+          "nsaidResponse": {
+            "type": "string",
+            "title": "Nsaidresponse"
+          },
+          "familyHistory": {
+            "type": "string",
+            "title": "Familyhistory"
+          },
+          "bodyMap": {
+            "type": "string",
+            "title": "Bodymap"
           }
         },
         "type": "object",
         "required": [
-          "question",
-          "answer"
+          "stiffness",
+          "nightPain",
+          "nsaidResponse",
+          "familyHistory",
+          "bodyMap"
         ],
-        "title": "IntakeAnswerRequest"
+        "title": "IntakeSubmitRequest",
+        "description": "The one-question-per-screen intake's five required topics (AC-023), submitted in\none call once the patient has answered every screen. Any other field the client\nsends (such as a \"why we ask\" explanation shown on-screen) is ignored, not stored."
       },
-      "IntakeAnswerResponse": {
+      "IntakeSubmitResponse": {
         "properties": {
           "saved": {
             "type": "boolean",
@@ -1050,7 +1069,7 @@
           }
         },
         "type": "object",
-        "title": "IntakeAnswerResponse"
+        "title": "IntakeSubmitResponse"
       },
       "InvitePersonasResponse": {
         "properties": {

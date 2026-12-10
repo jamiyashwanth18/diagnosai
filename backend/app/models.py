@@ -161,6 +161,26 @@ class InviteLink(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
 
 
+class IntakeResponse(Base):
+    """One patient's completed one-question-per-screen symptom intake (US-009, AC-026).
+
+    Every submission carries all five required topics; `record_intake_submission`
+    (app/services.py) also mirrors this into a FhirResource so it reads back tagged
+    "You told us" and appears on the timeline alongside everything else.
+    """
+
+    __tablename__ = "intake_responses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    patient_id: Mapped[str] = mapped_column(String(36), ForeignKey("patients.id"), nullable=False)
+    stiffness: Mapped[str] = mapped_column(Text, nullable=False)
+    night_pain: Mapped[str] = mapped_column(Text, nullable=False)
+    nsaid_response: Mapped[str] = mapped_column(Text, nullable=False)
+    family_history: Mapped[str] = mapped_column(Text, nullable=False)
+    body_map: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
+
+
 class Persona(Base):
     """A synthetic persona an invite link offers for selection (AC-007, AC-008).
 
